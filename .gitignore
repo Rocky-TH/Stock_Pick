@@ -1,0 +1,29 @@
+# 构建产物
+build/
+.gradle/
+.kotlin/
+local.properties
+*.apk
+*.aab
+
+# IDE
+.idea/
+*.iml
+.cxx/
+
+# 运行数据（不入库）
+data/
+logs/
+results/
+/reports/
+experiments/
+*.log
+
+# 系统测试报告需要入库，不受上面 reports/ 规则影响
+!/tests/system/reports/
+
+# 密钥
+keystore/
+*.jks
+*.keystore
+secrets.properties

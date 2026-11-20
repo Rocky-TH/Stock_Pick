@@ -1,0 +1,38 @@
+- id: STC-BLD-001
+  title: 干净目录构建通过
+  requirement: REQ-20261120-01
+  scenario: S-01
+  priority: P0
+  preconditions:
+    - JDK 17 与 Android SDK 35 已安装
+    - 已生成 gradle wrapper
+  steps:
+    - 执行 ./gradlew clean assembleDebug
+    - 执行 ./gradlew testDebugUnitTest
+    - 执行 ./gradlew detekt
+  expected:
+    - 三步均 BUILD SUCCESSFUL
+    - OutcomeTest 3 个用例全部通过
+    - detekt 无 error 级问题
+  automated: true
+  last_run: 2026-11-21
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261121-01-M1.md
+
+- id: STC-BLD-002
+  title: 依赖方向检查
+  requirement: REQ-20261120-01
+  scenario: S-13
+  priority: P0
+  preconditions:
+    - 工程可被 Gradle 配置阶段解析
+  steps:
+    - 检查 :core:common、:core:model、:domain:*、:algo:api、:engine:* 的依赖
+    - 检查 :feature:* 之间是否存在互相依赖
+  expected:
+    - 纯 JVM 模块不出现 androidx / okhttp / room 依赖
+    - feature 之间无相互依赖
+  automated: true
+  last_run: 2026-11-21
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261121-01-M1.md

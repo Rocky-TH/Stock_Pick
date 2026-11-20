@@ -1,0 +1,26 @@
+config:
+  validation: false
+complexity:
+  LongMethod:
+    active: true
+    threshold: 40
+  LongParameterList:
+    active: true
+    functionThreshold: 4
+    constructorThreshold: 6
+  TooManyFunctions:
+    active: true
+    thresholdInFiles: 15
+style:
+  MagicNumber:
+    active: true
+    ignoreNumbers: ["-1", "0", "1", "2"]
+    excludes: ["**/test/**", "**/androidTest/**"]
+  MaxLineLength:
+    active: true
+    maxLineLength: 120
+    excludeCommentStatements: true
+naming:
+  FunctionNaming:
+    active: true
+    ignoreAnnotated: ["Composable", "Test"]
