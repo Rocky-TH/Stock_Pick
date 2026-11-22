@@ -1,0 +1,65 @@
+package com.stockpick.app.di
+
+import android.content.Context
+import com.stockpick.core.network.OkHttpQuoteTransport
+import com.stockpick.data.market.adapter.eastmoney.EastmoneySource
+import com.stockpick.data.market.adapter.sina.SinaSource
+import com.stockpick.data.market.adapter.tencent.TencentSource
+import com.stockpick.data.market.store.JsonSourceHealthStore
+import com.stockpick.domain.market.router.RouterDependencies
+import com.stockpick.domain.market.router.SourceRouter
+import com.stockpick.domain.market.scoring.HealthRecorder
+import com.stockpick.domain.market.scoring.SourceScorer
+import com.stockpick.domain.market.spi.MarketDataSource
+import com.stockpick.domain.market.spi.QuoteTransport
+import com.stockpick.domain.market.spi.SourceHealthStore
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import java.io.File
+import javax.inject.Singleton
+
+/**
+ * 行情块装配：先把 3 个免鉴权源接进来，雪球因需 Cookie 暂不注册。
+ * 新增平台只需在这里加一个适配器，路由与打分逻辑不动。
+ */
+@Module
+@InstallIn(SingletonComponent::class)
+object MarketModule {
+    @Provides
+    @Singleton
+    fun quoteTransport(): QuoteTransport = OkHttpQuoteTransport.createDefault()
+
+    @Provides
+    @Singleton
+    fun sources(transport: QuoteTransport): List<@JvmSuppressWildcards MarketDataSource> = listOf(
+        TencentSource(transport),
+        EastmoneySource(transport),
+        SinaSource(transport),
+    )
+
+    @Provides
+    @Singleton
+    fun healthStore(@ApplicationContext context: Context): SourceHealthStore =
+        JsonSourceHealthStore.create(File(File(context.filesDir, "market"), JsonSourceHealthStore.FILE_NAME))
+
+    @Provides
+    @Singleton
+    fun sourceRouter(
+        sources: List<@JvmSuppressWildcards MarketDataSource>,
+        store: SourceHealthStore,
+    ): SourceRouter {
+        val clock: () -> Long = System::currentTimeMillis
+        return SourceRouter(
+            deps = RouterDependencies(
+                sources = sources,
+                recorder = HealthRecorder(clock),
+                scorer = SourceScorer(clock = clock),
+                store = store,
+                clock = clock,
+            ),
+        )
+    }
+}

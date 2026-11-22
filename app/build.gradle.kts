@@ -42,6 +42,11 @@ android {
 dependencies {
     implementation(project(":feature:score"))
     implementation(project(":core:designsystem"))
+    implementation(project(":core:common"))
+    implementation(project(":core:network"))
+    implementation(project(":domain:market"))
+    implementation(project(":data:market"))
+    implementation(libs.kotlinx.coroutines.core)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

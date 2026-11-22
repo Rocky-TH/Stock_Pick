@@ -1,0 +1,98 @@
+- id: STC-MKT-001
+  title: 冷启动选源：无历史分数时按先验分选出首选
+  requirement: REQ-20261121-01
+  scenario: S-02
+  priority: P0
+  preconditions:
+    - 无 source_health.json（或文件为空/损坏）
+    - 已注册腾讯、东方财富、新浪三个源
+  steps:
+    - 调用 SourceRouter.bootstrap()
+    - 读取 ElectionResult.primary 与 chain
+    - 订阅 sourceEvents，确认收到 BOOTSTRAP 事件
+  expected:
+    - 首选为腾讯（prior 70，最高先验分）
+    - chain 长度 ≤ 3（首选 + 最多 2 个备选），且按分数降序
+    - 收到 reason=BOOTSTRAP 的 SourceChangeEvent
+    - 坏存档（非法 JSON）不抛异常，等价于空历史
+  automated: true
+  last_run: 2026-11-23
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261123-01-M2.md
+
+- id: STC-MKT-002
+  title: 首选源故障时自动降级到备选并产生 FAILOVER 事件
+  requirement: REQ-20261121-01
+  scenario: S-02
+  priority: P0
+  preconditions:
+    - 已 bootstrap，首选为 tencent（prior 80 的夹具）
+  steps:
+    - 令 tencent 适配器返回 Network 失败
+    - 调用 quotes(codes)
+    - 观察返回批次来源与事件
+  expected:
+    - 返回 Outcome.Success，QuoteBatch.sourceId 为 eastmoney
+    - 收到 reason=FAILOVER 的 SourceChangeEvent（from=tencent, to=eastmoney）
+    - 失败源的连续失败计数 +1，EWMA 成功率下降
+  automated: true
+  last_run: 2026-11-23
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261123-01-M2.md
+
+- id: STC-MKT-003
+  title: 打分收敛与节流重算：连续成功抬分、连续失败降级
+  requirement: REQ-20261121-01
+  scenario: S-03
+  priority: P0
+  preconditions:
+    - 有可用源，样本数可构造
+  steps:
+    - 连续记录 10 次以上成功，观察 total 与 state
+    - 连续记录 3 次失败，观察 state
+    - 达到 20 次请求或 60s 后触发重算，检查评选是否重排
+  expected:
+    - 成功样本 ≥ 10 后 total 收敛到维度加权分（不再与先验混合）
+    - 连续失败 3 次 state=DEGRADED，分数跌破 hardFloor(10) 后被剔除
+    - 重算节流生效：未达阈值不重打分，达到后产生 SCORE_REORDER 事件
+  automated: true
+  last_run: 2026-11-23
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261123-01-M2.md
+
+- id: STC-MKT-004
+  title: 健康存档原子写与坏文件容错
+  requirement: REQ-20261121-01
+  scenario: S-03
+  priority: P1
+  preconditions:
+    - 可写的临时目录
+  steps:
+    - save 一组 SourceHealth 后 load
+    - 写入非法 JSON 后 load
+    - 检查写入过程是否产生 .tmp 残留
+  expected:
+    - load 结果与 save 内容一致（延迟样本、失败计数、EWMA 均保留）
+    - 非法 JSON 返回空列表，不抛异常
+    - 写入采用 tmp→ATOMIC_MOVE，无残留半截文件
+  automated: true
+  last_run: 2026-11-23
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261123-01-M2.md
+
+- id: STC-MKT-005
+  title: 能力硬过滤：不满足 SNAPSHOT+BATCH 的源不参与选源
+  requirement: REQ-20261121-01
+  scenario: S-02
+  priority: P1
+  preconditions:
+    - 构造一个仅支持 DEPTH 的源，且其分数高于其余源
+  steps:
+    - 以 requiredCapabilities={SNAPSHOT,BATCH} 调用 elect
+  expected:
+    - 该源出现在 excluded（reason 为能力缺失），不进入 chain
+    - 首选落在具备所需能力且分数最高的源上
+  automated: true
+  last_run: 2026-11-23
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261123-01-M2.md
