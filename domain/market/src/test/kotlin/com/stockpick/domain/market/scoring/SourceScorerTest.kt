@@ -60,17 +60,17 @@ class SourceScorerTest {
     }
 
     @Test
-    fun `延迟到 3000ms 时延迟维度归零`() {
-        val score = scorer.score(descriptor, health(samples = listOf(3_000L)))
+    fun `延迟到 1200ms 时延迟维度归零`() {
+        val score = scorer.score(descriptor, health(samples = listOf(1_200L)))
         assertEquals(0.0, score.breakdown.latencyDim)
-        assertEquals(70.0, score.total)
+        assertEquals(63.0, score.total)
     }
 
     @Test
     fun `延迟中位数区间线性映射`() {
-        val score = scorer.score(descriptor, health(samples = listOf(1_650L)))
+        val score = scorer.score(descriptor, health(samples = listOf(675L)))
         assertEquals(0.5, score.breakdown.latencyDim, 1e-9)
-        assertEquals(85.0, score.total, 1e-9)
+        assertEquals(81.5, score.total, 1e-9)
     }
 
     @Test
@@ -98,7 +98,7 @@ class SourceScorerTest {
     fun `坏样本 NaN 被压成零分维度`() {
         val score = scorer.score(descriptor, health(ewma = Double.NaN))
         assertEquals(0.0, score.breakdown.successDim)
-        assertTrue(score.total < 60.0)
+        assertEquals(60.0, score.total, 1e-9)
     }
 
     @Test
@@ -107,3 +107,4 @@ class SourceScorerTest {
         assertEquals(0.0, score.breakdown.freshnessDim)
     }
 }
+

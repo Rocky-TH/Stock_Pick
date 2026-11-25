@@ -9,6 +9,12 @@ import com.stockpick.domain.market.model.SourceHealth
 interface MarketDataSource {
     val descriptor: SourceDescriptor
 
+    /**
+     * 凭证/配置是否就绪。默认 true；需要登录态的源（如雪球）返回 false 时
+     * 路由器直接剔除，不参与打分，避免把"未配置"记成"平台故障"。
+     */
+    val isReady: Boolean get() = true
+
     suspend fun snapshot(codes: List<String>): Outcome<List<Quote>>
 }
 

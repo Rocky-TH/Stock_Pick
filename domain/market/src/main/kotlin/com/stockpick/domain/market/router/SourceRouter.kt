@@ -16,6 +16,7 @@ import com.stockpick.domain.market.scoring.HealthRecorder
 import com.stockpick.domain.market.scoring.SourceScorer
 import com.stockpick.domain.market.selection.ElectionConfig
 import com.stockpick.domain.market.selection.ElectionResult
+import com.stockpick.domain.market.selection.ExcludedSource
 import com.stockpick.domain.market.selection.SourceElectionPolicy
 import com.stockpick.domain.market.spi.MarketDataSource
 import com.stockpick.domain.market.spi.SourceHealthStore
@@ -193,11 +194,15 @@ class SourceRouter(
     }
 
     private fun electLocked(now: Long): ElectionResult {
-        val scores = deps.sources.map { scorer ->
-            deps.scorer.score(scorer.descriptor, health.getValue(scorer.descriptor.id))
+        val ready = deps.sources.filter { it.isReady }
+        val scores = ready.map { source ->
+            deps.scorer.score(source.descriptor, health.getValue(source.descriptor.id))
         }
-        val election = policy.elect(scores, config.requiredCapabilities, now)
-        chain = election.chain.mapNotNull { score -> deps.sources.firstOrNull { it.descriptor.id == score.sourceId } }
+        val base = policy.elect(scores, config.requiredCapabilities, now)
+        val notReady = deps.sources.filterNot { it.isReady }
+            .map { ExcludedSource(it.descriptor.id, "credentials not configured") }
+        val election = if (notReady.isEmpty()) base else base.copy(excluded = base.excluded + notReady)
+        chain = election.chain.mapNotNull { score -> ready.firstOrNull { it.descriptor.id == score.sourceId } }
         currentId = election.primary?.sourceId
         lastElection = election
         return election

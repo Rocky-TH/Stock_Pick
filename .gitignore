@@ -11,8 +11,7 @@ local.properties
 *.iml
 .cxx/
 
-# 运行数据（不入库）
-data/
+# 运行数据（不入库；注意不要整目录忽略 :data:* 模块）
 logs/
 results/
 /reports/

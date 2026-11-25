@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions")
+
 package com.stockpick.domain.market.router
 
 import com.stockpick.core.common.AppError
@@ -51,8 +53,11 @@ class SourceRouterTest {
 
     private class FakeSource(
         override val descriptor: SourceDescriptor,
+        private val ready: Boolean = true,
         private val behavior: suspend () -> Outcome<List<Quote>>,
     ) : MarketDataSource {
+        override val isReady: Boolean get() = ready
+
         override suspend fun snapshot(codes: List<String>): Outcome<List<Quote>> = behavior()
     }
 
@@ -170,6 +175,22 @@ class SourceRouterTest {
         val batch = subject.quotes(listOf("600519.SH")).successOrFail()
         assertEquals("sina", batch.sourceId)
         assertEquals(2, batch.attempts)
+    }
+
+    @Test
+    fun `未配置凭证的源即使先验分最高也不参与选源`() = runTest {
+        val subject = router(
+            listOf(
+                FakeSource(descriptor("xueqiu", prior = 90.0), ready = false) {
+                    Outcome.Success(listOf(quote("600519.SH")))
+                },
+                FakeSource(descriptor("tencent", prior = 70.0)) { Outcome.Success(listOf(quote("600519.SH"))) },
+            ),
+        )
+        val election = subject.bootstrap().successOrFail()
+        assertEquals("tencent", election.primary?.sourceId)
+        assertTrue(election.excluded.any { it.sourceId == "xueqiu" && it.reason.contains("credentials") })
+        assertEquals("tencent", subject.lastSelection()?.primary?.sourceId)
     }
 
     private companion object {

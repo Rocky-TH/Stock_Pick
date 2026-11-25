@@ -32,8 +32,12 @@ data class ScoreConfig(
 
     companion object {
         const val DEFAULT_MIN_SAMPLES = 10L
-        const val DEFAULT_LATENCY_FULL_MS = 300L
-        const val DEFAULT_LATENCY_ZERO_MS = 3_000L
+
+        /** 实测最快 p50 约 105ms、次慢 124ms，取 150ms 为满分线并留余量。 */
+        const val DEFAULT_LATENCY_FULL_MS = 150L
+
+        /** 实测最差 p95 为 950ms，取 1200ms 归零，避免一次抖动直接打 0。 */
+        const val DEFAULT_LATENCY_ZERO_MS = 1_200L
         const val DEFAULT_FRESHNESS_WINDOW_MS = 60_000L
         const val DEFAULT_STABILITY_LIMIT = 5
         const val DEFAULT_MIN_SELECTABLE = 40.0
@@ -51,7 +55,7 @@ data class ScoreConfig(
 }
 
 /**
- * 平台打分器：成功率 45% + 延迟 30% + 新鲜度 15% + 稳定性 10%。
+ * 平台打分器：成功率 40% + 延迟 37% + 新鲜度 13% + 稳定性 10%（权重按实测区分度校准）。
  *
  * - 无历史样本直接用 `descriptor.priorScore`（冷启动先验）
  * - 样本不足 10 次时与先验分线性混合，避免一次失败把首选打死

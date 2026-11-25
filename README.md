@@ -4,10 +4,10 @@ A 股选股 Android App：接入行情平台获取准实时数据，用可配置
 
 ## 当前状态
 
-- 阶段：**M2 行情数据块已完成并验证通过**（14 模块；多源打分选源 + 失败降级）
+- 阶段：**M2 行情数据块已完成并验证通过**（14 模块；4 个源 + 打分选源 + 失败降级）
 - 代码：`gradle :app:assembleDebug test detekt` 在 JDK 17 + Android SDK 35 环境实跑通过，产物 `app/build/outputs/apk/debug/app-debug.apk`（11.7 MB）
-- 测试：43 条单元测试全绿（7 个测试类）；系统用例 7 条全部通过（`STC-BLD-001`/`002` 回归 + `STC-MKT-001`~`005`），报告见 `tests/system/reports/STR-20261123-01-M2.md`
-- 文档：场景功能描述、开发规范、6 份功能块详细设计、M1 设计文档均已完成
+- 测试：50 条单元测试全绿（8 个测试类）；系统用例 9 条全部通过（`STC-BLD-001`/`002` + `STC-MKT-001`~`007`），报告见 `tests/system/reports/STR-20261125-01-M2R.md`
+- 文档：场景功能描述、开发规范、6 份功能块详细设计、M1/M2 设计文档均已完成，设计文档含实测权重推导
 
 ## 构建前置条件
 
@@ -53,7 +53,7 @@ gradle clean :app:assembleDebug test detekt
 | `:core:testing` | JVM | 测试夹具（待补） |
 | `:domain:market` | JVM | 行情模型、SPI、健康记账、打分、选源、路由器 |
 | `:domain:score` | JVM | 评分用例接口 |
-| `:data:market` | Android lib | 腾讯 / 东财 / 新浪适配器、代码归一、JSON 健康存档 |
+| `:data:market` | Android lib | 腾讯 / 东财 / 新浪 / 雪球适配器、代码归一、JSON 健康存档 |
 | `:algo:api` | JVM | 评分算法 SPI |
 | `:engine:factor` | JVM | 因子计算（占位） |
 | `:engine:score` | JVM | 打分引擎（占位） |
@@ -63,11 +63,12 @@ gradle clean :app:assembleDebug test detekt
 
 ## 行情数据块速览（M2）
 
-- 数据源：腾讯 `qt.gtimg.cn`（默认首选，prior 70）、东方财富 `push2`（62）、新浪 `hq.sinajs.cn`（55，需 Referer）；雪球需 Cookie，预留未注册。
-- 打分：成功率 45%（EWMA α=0.05）/ 延迟 30%（p95，300→3000ms 线性）/ 新鲜度 15%（60s 窗口）/ 稳定性 10%。
-- 选源：能力硬过滤 → 分数降序 → 首选 + 最多 2 个备选；单次失败即降级，全链失败才报错；重算节流 20 次请求或 60s，落盘 5min。
+- 数据源（全部公用免费端点）：腾讯 `qt.gtimg.cn`（首选，prior 70）、东方财富 `push2`（55）、新浪 `hq.sinajs.cn`（60，需 Referer）、雪球 `stock.xueqiu.com`（45，需 Cookie）。
+- 雪球凭证：把 Cookie 写入 `filesDir/market/xueqiu_cookie.txt`（真机路径如 `/data/data/com.stockpick.app/files/market/xueqiu_cookie.txt`）；未配置时该源 `isReady=false`，自动剔除且不计分。
+- 打分（按 2026-11-25 实测回归）：成功率 40%（EWMA α=0.05）/ 延迟 37%（p95，150→1200ms 线性）/ 新鲜度 13%（60s 窗口）/ 稳定性 10%。
+- 选源：能力硬过滤 + 凭证门禁 → 分数降序 → 首选 + 最多 2 个备选；单次失败即降级，全链失败才报错；重算节流 20 次请求或 60s，落盘 5min。
 - 存档：`filesDir/market/source_health.json`，tmp → `ATOMIC_MOVE`，坏文件降级为空历史。
-- 新增平台：实现 `MarketDataSource`，在 `app/di/MarketModule.kt` 注册即可，打分与选源逻辑不动。
+- 新增平台：实现 `MarketDataSource`（需鉴权则覆写 `isReady`），在 `app/di/MarketModule.kt` 注册即可，打分与选源逻辑不动。
 
 ## 文档
 
@@ -86,9 +87,9 @@ gradle clean :app:assembleDebug test detekt
 | M1 设计 | `docs/design/DS-20261120-01-M1工程骨架.md` |
 | M2 设计 | `docs/design/DS-20261121-02-M2行情数据块.md` |
 | 系统测试用例库 | `tests/system/cases/INDEX.md` |
-| 系统测试报告 | `tests/system/reports/STR-20261123-01-M2.md`（M2）<br>`tests/system/reports/STR-20261121-01-M1.md`（M1） |
+| 系统测试报告 | `tests/system/reports/STR-20261125-01-M2R.md`（M2 修订）<br>`tests/system/reports/STR-20261123-01-M2.md`（M2）<br>`tests/system/reports/STR-20261121-01-M1.md`（M1） |
 
 ## 下一步
 
-进入 M3：评分算法块（因子引擎 + 算法 SPI 注册表 + 内置算法 + 参数 Schema）。行情块的人工联调和实时推送（WebSocket）留待 M3 并行补齐。
+进入 M3：评分算法块（因子引擎 + 算法 SPI 注册表 + 内置算法 + 参数 Schema）。行情块还需补：雪球 Cookie 真机联调、跨网络再采一轮延迟样本、WebSocket 推送。
 

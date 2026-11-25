@@ -96,3 +96,44 @@
   last_run: 2026-11-23
   last_result: 通过
   evidence: tests/system/reports/STR-20261123-01-M2.md
+
+- id: STC-MKT-006
+  title: 雪球凭证门禁：未配置 Cookie 时不参与选源、不计入失败统计
+  requirement: REQ-20261121-01
+  scenario: S-02
+  priority: P0
+  preconditions:
+    - 已注册腾讯、东方财富、新浪、雪球四个源
+    - xueqiu_cookie.txt 不存在（或为空）
+  steps:
+    - 调用 bootstrap()
+    - 查看 ElectionResult.excluded 与 chain
+    - 在 cookie 为空时直接调用 xueqiu.snapshot()
+  expected:
+    - 雪球出现在 excluded，reason 含 credentials not configured
+    - 雪球不进入 chain，其健康分不因"未配置"被拉低
+    - 直接调用返回 AppError.Unauthorized，且不发起 HTTP 请求
+  automated: true
+  last_run: 2026-11-25
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261125-01-M2R.md
+
+- id: STC-MKT-007
+  title: 权重按实测回归：延迟阈值与四维权重口径一致
+  requirement: REQ-20261121-01
+  scenario: S-03
+  priority: P1
+  preconditions:
+    - 已完成三端点各 20 次实测（2026-11-25）
+  steps:
+    - 用 1200ms 样本打分，检查延迟维度为 0
+    - 用 675ms 样本打分，检查延迟维度为 0.5
+    - 用成功率坏样本（NaN）打分，检查总分等于 60.0
+  expected:
+    - 延迟维度在 150ms 满分、1200ms 归零，线性区间正确
+    - 四维权重为 0.40/0.37/0.13/0.10，合计 1.0
+    - 成功率维度归零时总分 60.0，符合权重口径
+  automated: true
+  last_run: 2026-11-25
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261125-01-M2R.md

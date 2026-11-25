@@ -89,11 +89,18 @@ data class SourceHealth(
     }
 }
 
-/** 打分权重，四项非负且和为 1。 */
+/**
+ * 打分权重，四项非负且和为 1。
+ *
+ * 取值依据 2026-11-25 的端点实测（每源 20 次）：三家成功率均 100%，延迟差异显著
+ * （p95：腾讯 143ms / 新浪 166ms / 东财 950ms）。按「功能重要性先验 × 实测区分度」
+ * 归一后得到 success 0.40 / latency 0.37 / freshness 0.13 / stability 0.10。
+ * 推导过程见 `docs/design/DS-20261121-02` 第 4.2.1 节。
+ */
 data class ScoreWeights(
-    val success: Double = 0.45,
-    val latency: Double = 0.30,
-    val freshness: Double = 0.15,
+    val success: Double = 0.40,
+    val latency: Double = 0.37,
+    val freshness: Double = 0.13,
     val stability: Double = 0.10,
 ) {
     init {

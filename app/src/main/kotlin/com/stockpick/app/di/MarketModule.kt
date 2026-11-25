@@ -5,6 +5,7 @@ import com.stockpick.core.network.OkHttpQuoteTransport
 import com.stockpick.data.market.adapter.eastmoney.EastmoneySource
 import com.stockpick.data.market.adapter.sina.SinaSource
 import com.stockpick.data.market.adapter.tencent.TencentSource
+import com.stockpick.data.market.adapter.xueqiu.XueqiuSource
 import com.stockpick.data.market.store.JsonSourceHealthStore
 import com.stockpick.domain.market.router.RouterDependencies
 import com.stockpick.domain.market.router.SourceRouter
@@ -34,11 +35,21 @@ object MarketModule {
 
     @Provides
     @Singleton
-    fun sources(transport: QuoteTransport): List<@JvmSuppressWildcards MarketDataSource> = listOf(
-        TencentSource(transport),
-        EastmoneySource(transport),
-        SinaSource(transport),
-    )
+    fun sources(
+        @ApplicationContext context: Context,
+        transport: QuoteTransport,
+    ): List<@JvmSuppressWildcards MarketDataSource> {
+        val cookieFile = File(File(context.filesDir, "market"), XUEQIU_COOKIE_FILE)
+        val xueqiuCookie: () -> String? = {
+            runCatching { cookieFile.takeIf { it.isFile }?.readText()?.trim()?.ifBlank { null } }.getOrNull()
+        }
+        return listOf(
+            TencentSource(transport),
+            EastmoneySource(transport),
+            SinaSource(transport),
+            XueqiuSource(transport, xueqiuCookie),
+        )
+    }
 
     @Provides
     @Singleton
@@ -63,3 +74,6 @@ object MarketModule {
         )
     }
 }
+
+/** 雪球登录态 Cookie 文件：`filesDir/market/xueqiu_cookie.txt`，不入仓库、不打日志。 */
+private const val XUEQIU_COOKIE_FILE = "xueqiu_cookie.txt"
