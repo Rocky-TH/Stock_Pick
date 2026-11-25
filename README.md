@@ -40,6 +40,20 @@ A 股选股 Android App：接入行情平台获取准实时数据，用可配置
 gradle clean :app:assembleDebug test detekt
 ```
 
+### 在模拟器上看运行效果（debug 自检页）
+
+本机已建好 AVD `stockpick_api35`（API 35 `google_apis` x86_64，目录 `D:\Program\android-avd`）：
+
+```powershell
+& "D:\Program\android-sdk\emulator\emulator.exe" -avd stockpick_api35 -no-snapshot -gpu auto
+& "D:\Program\android-sdk\platform-tools\adb.exe" install -r app\build\outputs\apk\debug\app-debug.apk
+& "D:\Program\android-sdk\platform-tools\adb.exe" shell am start -n com.stockpick.app/.MainActivity
+```
+
+debug 构建首屏即「行情源自检」页（release 仍走评分榜占位）：一次 bootstrap + 一轮真实报价 + 立即重算，把选源结果、各源样本/成功率/p95、报价与切换事件全部摊在屏幕上，点「刷新」可看分数随样本变化。
+
+![模拟器自检页](docs/preview-market-debug.png)
+
 ## 模块结构（现 14 个）
 
 | 模块 | 类型 | 职责 |

@@ -193,6 +193,23 @@ class SourceRouterTest {
         assertEquals("tencent", subject.lastSelection()?.primary?.sourceId)
     }
 
+    @Test
+    fun `诊断重算立即采用最新样本`() = runTest {
+        val subject = router(
+            listOf(FakeSource(descriptor("tencent")) { Outcome.Success(listOf(quote("600519.SH"))) }),
+        )
+        subject.bootstrap()
+        subject.quotes(listOf("600519.SH"))
+
+        val rescored = subject.rescoreNow().successOrFail()
+        assertEquals("tencent", rescored.primary?.sourceId)
+        assertTrue((rescored.primary?.sampleCount ?: 0) >= 1)
+
+        val stat = subject.healthSnapshot().first { it.sourceId == "tencent" }
+        assertEquals(1, stat.totalRequests)
+        assertTrue(stat.lastSuccessEpochMs > 0)
+    }
+
     private companion object {
         const val TIMEOUT_MS = 5_000L
     }

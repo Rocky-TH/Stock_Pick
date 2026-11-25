@@ -36,6 +36,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -43,6 +44,7 @@ dependencies {
     implementation(project(":feature:score"))
     implementation(project(":core:designsystem"))
     implementation(project(":core:common"))
+    implementation(project(":core:model"))
     implementation(project(":core:network"))
     implementation(project(":domain:market"))
     implementation(project(":data:market"))
@@ -57,3 +59,4 @@ dependencies {
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
 }
+

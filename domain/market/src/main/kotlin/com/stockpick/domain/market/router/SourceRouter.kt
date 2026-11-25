@@ -82,6 +82,17 @@ class SourceRouter(
     /** 最近一次选源结果，供设置页/状态条展示排名与剔除原因。 */
     fun lastSelection(): ElectionResult? = lastElection
 
+    /** 诊断用：当前各源健康快照（样本数、EWMA 成功率、p95 延迟）。 */
+    suspend fun healthSnapshot(): List<SourceHealth> = mutex.withLock { health.values.toList() }
+
+    /** 诊断用：立即重算并返回最新选源结果，不等 20 次/60s 的节流阈值。 */
+    suspend fun rescoreNow(): Outcome<ElectionResult> = mutex.withLock {
+        if (health.isEmpty()) return@withLock bootstrapLocked()
+        rescoreLocked(deps.clock())
+        val election = lastElection ?: return@withLock bootstrapLocked()
+        Outcome.Success(election)
+    }
+
     /** 启动选源：读历史分数 → 打分 → 选出首选与降级链。 */
     suspend fun bootstrap(): Outcome<ElectionResult> = mutex.withLock { bootstrapLocked() }
 
