@@ -8,24 +8,31 @@ import com.stockpick.domain.manage.model.SourceSettings
 import com.stockpick.domain.manage.repository.ManageRepository
 import com.stockpick.domain.market.router.SourceRouter
 import com.stockpick.domain.market.spi.QuoteTransport
+import com.stockpick.domain.market.spi.StockUniverse
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-/** 管理页的共享依赖：仓储、路由器、传输层，以及错误提示回调。 */
+/** 提示通道：错误走红色，保存成功走普通色，避免"已保存"也显示成报错。 */
+class Messenger(val onError: (String?) -> Unit, val onNotice: (String?) -> Unit)
+
+/** 管理页的共享依赖：仓储、路由器、传输层、成分清单、凭证存储，以及提示回调。 */
+@Suppress("LongParameterList") // 六个依赖都是管理页直接使用的门面，拆包只会增加一层转发
 class ManagerContext(
     val repository: ManageRepository,
     val router: SourceRouter,
     val transport: QuoteTransport,
-    val onMessage: (String?) -> Unit,
+    val universe: StockUniverse,
+    val credentials: XueqiuCookieStore,
+    val messenger: Messenger,
 )
 
 /** 执行一次管理写操作：成功则把数据源配置同步给路由器，失败只提示不动状态。 */
 fun ManagerContext.run(scope: CoroutineScope, action: suspend () -> Outcome<ManageSnapshot>) {
     scope.launch {
         when (val result = action()) {
-            is Outcome.Failure -> onMessage("操作失败：${result.error}")
+            is Outcome.Failure -> messenger.onError("操作失败：${result.error}")
             is Outcome.Success -> {
-                onMessage(null)
+                messenger.onError(null)
                 syncSources(result.data.source)
             }
         }
@@ -39,9 +46,15 @@ suspend fun ManagerContext.syncSources(settings: SourceSettings) {
             transport = transport,
             descriptor = CustomTemplateSource.descriptorOf(spec.id, spec.displayName, spec.priorScore),
             urlTemplate = spec.urlTemplate,
+            protocol = spec.protocol,
         )
     }
     router.setExtraSources(extras)
     val pinned = settings.pinnedSourceId.takeIf { settings.mode == SourceMode.MANUAL }
     router.setSelectionOverride(settings.disabledSourceIds, pinned)
+}
+
+/** 凭证变化后重算选源（例如刚录入雪球 Cookie，源从"未就绪"变为可参与）。 */
+suspend fun ManagerContext.reselect() {
+    syncSources(repository.state.value.source)
 }

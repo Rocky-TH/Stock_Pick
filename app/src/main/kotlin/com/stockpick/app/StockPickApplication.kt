@@ -56,6 +56,7 @@ class StockPickApplication : Application() {
                 transport = quoteTransport,
                 descriptor = CustomTemplateSource.descriptorOf(spec.id, spec.displayName, spec.priorScore),
                 urlTemplate = spec.urlTemplate,
+                protocol = spec.protocol,
             )
         }
 

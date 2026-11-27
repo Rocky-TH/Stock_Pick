@@ -4,10 +4,10 @@ A 股选股 Android App：接入行情平台获取准实时数据，用可配置
 
 ## 当前状态
 
-- 阶段：**M3A 管理功能块已完成并验证通过**（16 模块；数据源/股票池/策略均可在 App 内配置并立即生效）
+- 阶段：**M3B 管理配置增强已完成并验证通过**（16 模块；数据源支持 JSON 协议、内置池接真实成分、雪球凭证可录入）
 - 代码：`gradle :app:assembleDebug test detekt` 在 JDK 17 + Android SDK 35 环境实跑通过，产物 `app/build/outputs/apk/debug/app-debug.apk`（约 12 MB）
-- 测试：97 条单元测试全绿（15 个测试类）；系统用例 17 条全部通过（`STC-BLD-001/002` + `STC-MKT-001`~`007` + `STC-MGT-001`~`008`），报告见 `tests/system/reports/STR-20261127-01-M3A.md`
-- 文档：场景功能描述 v2.3、开发规范、7 份功能块详细设计、M1/M2/M3A 设计文档均已完成
+- 测试：108 条单元测试全绿（17 个测试类）；系统用例 21 条全部通过（`STC-BLD-001/002` + `STC-MKT-001`~`007` + `STC-MGT-001`~`012`），报告见 `tests/system/reports/STR-20261127-02-M3B.md`
+- 文档：场景功能描述 v2.4、开发规范、7 份功能块详细设计、M1/M2/M3A/M3B 设计文档均已完成
 
 ## 构建前置条件
 
@@ -90,9 +90,9 @@ debug 构建首屏即「行情源自检」页（release 仍走评分榜占位）
 
 App 顶层有两个入口：**行情自检/评分榜** 与 **管理中心**（数据源 / 股票池 / 策略三个页签）。
 
-- 数据源：自动打分、手动钉选两种模式；单源开关立即生效；可添加自定义源（`https://…{code}` 模板，首版按腾讯文本协议解析），运行期注册并参加同一套打分。
-- 股票池：内置「A股」「深证交易所上市股票」两个只读范围池；自选池支持新建、改名、改代码、删除；代码自动归一（`600519`/`sh600519`/`600519.SH` 都变 `600519.SH`）。
-- 策略：选股 / 打分 / 买入 / 卖出四类；内置策略可停用、改参、不可删；自建策略可增删改，参数按 `键=值` 保存。
+- 数据源：自动打分、手动钉选两种模式；单源开关立即生效；自定义源支持「腾讯文本」与「JSON 别名」两种协议，URL 模板可用 `{code}`（腾讯）/`{secid}`（东财）/`{xqcode}`（雪球）占位，运行期注册并参加同一套打分；雪球 Cookie 可在页面录入/清除，保存后立即重算选源。
+- 股票池：内置「A股」（5565 只）「深证交易所上市股票」（3096 只）两个只读池，成分取自交易所清单并 12h 缓存；自选池支持新建、改名、改代码、删除；代码自动归一（`600519`/`sh600519`/`600519.SH` 都变 `600519.SH`）。
+- 策略：选股 / 打分 / 买入 / 卖出四类；内置策略可停用、改参、不可删；自建策略可增删改，参数按 `键=值` 保存。删除自选池、自建策略、自定义源都会先弹二次确认。
 - 存档：`filesDir/manage/manage.json`（version=1，tmp + `ATOMIC_MOVE`）；坏档按默认启动，写盘失败不改内存态。
 - 接线：改配置后 App 层重建自定义源 → `SourceRouter.setExtraSources()` → `setSelectionOverride(disabled, pinned)`，选源立即重算，无需重启。
 
@@ -114,12 +114,15 @@ App 顶层有两个入口：**行情自检/评分榜** 与 **管理中心**（�
 | M1 设计 | `docs/design/DS-20261120-01-M1工程骨架.md` |
 | M2 设计 | `docs/design/DS-20261121-02-M2行情数据块.md` |
 | M3A 设计 | `docs/design/DS-20261127-01-M3A管理功能块.md` |
-| 界面截图 | `docs/preview-market-debug.png`（行情自检）<br>`docs/preview-manage-source.png`（数据源页）<br>`docs/preview-manage-pool.png`（股票池）<br>`docs/preview-manage-strategy.png`（策略）<br>`docs/preview-market-custom.png`（自定义源接管报价） |
+| M3B 设计 | `docs/design/DS-20261127-02-M3B管理配置增强.md` |
+| 界面截图 | `docs/preview-market-debug.png`（行情自检）<br>`docs/preview-manage-source.png`（数据源页）<br>`docs/preview-manage-pool.png`（股票池）<br>`docs/preview-manage-strategy.png`（策略）<br>`docs/preview-market-custom.png`（自定义源接管报价）<br>`docs/preview-manage-source-json.png`（JSON 协议源）<br>`docs/preview-manage-cookie.png`（雪球凭证）<br>`docs/preview-manage-confirm.png`（删除确认） |
 | 系统测试用例库 | `tests/system/cases/INDEX.md` |
-| 系统测试报告 | `tests/system/reports/STR-20261127-01-M3A.md`（M3A）<br>`tests/system/reports/STR-20261125-01-M2R.md`（M2 修订）<br>`tests/system/reports/STR-20261123-01-M2.md`（M2）<br>`tests/system/reports/STR-20261121-01-M1.md`（M1） |
+| 系统测试报告 | `tests/system/reports/STR-20261127-02-M3B.md`（M3B）<br>`tests/system/reports/STR-20261127-01-M3A.md`（M3A）<br>`tests/system/reports/STR-20261125-01-M2R.md`（M2 修订）<br>`tests/system/reports/STR-20261123-01-M2.md`（M2）<br>`tests/system/reports/STR-20261121-01-M1.md`（M1） |
 
 ## 下一步
 
-进入 M3：评分算法块（因子引擎 + 算法 SPI 注册表 + 内置算法 + 参数 Schema）。行情块还需补：雪球 Cookie 真机联调、跨网络再采一轮延迟样本、WebSocket 推送。
+下一步进入策略执行块：接历史 K 线数据源（日线/分钟线），让股票池真实成分 + 策略参数真正跑出选股结果；行情块还需补：雪球 Cookie 真机联调、跨网络再采一轮延迟样本、WebSocket 推送。
+
+
 
 

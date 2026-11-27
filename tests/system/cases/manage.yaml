@@ -155,3 +155,79 @@
   last_run: 2026-11-27
   last_result: 通过
   evidence: data/manage/src/test/.../JsonManageStoreTest.kt、domain/manage/src/test/.../ManageRepositorySourceTest.kt
+
+- id: STC-MGT-009
+  title: 删除自选池、自建策略、自定义源前必须二次确认
+  requirement: REQ-20261127-02
+  scenario: S-14
+  priority: P1
+  preconditions:
+    - 存在自选池 MyPool、自建卖出策略 MySell、自定义源至少一个
+  steps:
+    - 分别在股票池页、策略页、数据源页点击「删除」
+    - 在确认弹窗中选择「取消」，再重复一次并选择「删除」
+  expected:
+    - 点击删除不立即生效，先弹出「删除 xxx。此操作不可撤销，确定吗？」
+    - 取消后配置与计数不变；确认后条目消失且 `manage.json` 同步更新
+    - 内置池与内置策略没有删除按钮，直接调用领域层也被拒绝
+  automated: false
+  last_run: 2026-11-27
+  last_result: 通过
+  evidence: docs/preview-manage-confirm.png
+
+- id: STC-MGT-010
+  title: 自定义源 JSON 协议按字段别名解析并成功接管报价
+  requirement: REQ-20261127-02
+  scenario: S-02
+  priority: P0
+  preconditions:
+    - 可访问 `https://push2.eastmoney.com/api/qt/ulist.np/get`
+  steps:
+    - 添加数据源，名称 EmJson，协议选「JSON 别名」，模板用 `{secid}` 占位
+    - 手动指定钉选该源，回到行情自检刷新
+  expected:
+    - `manage.json` 中该源 `protocol=JSON_ALIAS`，重启后仍为 JSON
+    - 该源成为首选，报价批次来源为 `custom-xxxx`，三只标的取到与接口一致的现价
+    - 报文非法或缺价格时整批失败并降级，不抛异常
+  automated: false
+  last_run: 2026-11-27
+  last_result: 通过
+  evidence: docs/preview-manage-source-json.png、docs/preview-market-debug.png
+
+- id: STC-MGT-011
+  title: 雪球 Cookie 可录入、落盘、清除并即时影响选源
+  requirement: REQ-20261127-02
+  scenario: S-10
+  priority: P0
+  preconditions:
+    - 雪球源未配置凭证
+  steps:
+    - 数据源页粘贴 Cookie，点「保存」
+    - 回到数据源列表查看雪球状态；再点「清除」
+  expected:
+    - `files/market/xueqiu_cookie.txt` 写入内容，界面状态变「已配置」
+    - 雪球行由「未配置凭证」变为「待打分」，未被剔除；清除后恢复原状且文件删除
+    - 空 Cookie 保存被拒绝并提示错误
+  automated: false
+  last_run: 2026-11-27
+  last_result: 通过
+  evidence: docs/preview-manage-cookie.png
+
+- id: STC-MGT-012
+  title: 两个内置股票池展示交易所真实成分数量并缓存
+  requirement: REQ-20261127-02
+  scenario: S-08
+  priority: P0
+  preconditions:
+    - 模拟器可联网
+  steps:
+    - 进入股票池页，等待 A股与深证交易所上市股票两个内置池同步
+    - 冷启动后再次进入（命中缓存），点击「刷新成分」
+  expected:
+    - A股显示共 5565 只，深市池显示共 3096 只，并给出前 3 只代码与简称
+    - `files/market/universe.json` 生成；12 小时内再次进入直接读缓存
+    - 抓取失败时回退旧缓存，界面提示失败但不置空
+  automated: false
+  last_run: 2026-11-27
+  last_result: 通过
+  evidence: docs/preview-manage-pool.png

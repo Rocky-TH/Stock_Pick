@@ -6,7 +6,9 @@ import com.stockpick.data.market.adapter.eastmoney.EastmoneySource
 import com.stockpick.data.market.adapter.sina.SinaSource
 import com.stockpick.data.market.adapter.tencent.TencentSource
 import com.stockpick.data.market.adapter.xueqiu.XueqiuSource
+import com.stockpick.app.manage.XueqiuCookieStore
 import com.stockpick.data.market.store.JsonSourceHealthStore
+import com.stockpick.data.market.universe.EastmoneyUniverse
 import com.stockpick.domain.market.router.RouterDependencies
 import com.stockpick.domain.market.router.SourceRouter
 import com.stockpick.domain.market.scoring.HealthRecorder
@@ -14,6 +16,7 @@ import com.stockpick.domain.market.scoring.SourceScorer
 import com.stockpick.domain.market.spi.MarketDataSource
 import com.stockpick.domain.market.spi.QuoteTransport
 import com.stockpick.domain.market.spi.SourceHealthStore
+import com.stockpick.domain.market.spi.StockUniverse
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -55,6 +58,23 @@ object MarketModule {
     @Singleton
     fun healthStore(@ApplicationContext context: Context): SourceHealthStore =
         JsonSourceHealthStore.create(File(File(context.filesDir, "market"), JsonSourceHealthStore.FILE_NAME))
+
+    /** 内置股票池的成分来源：东财全市场清单 + 12 小时本地缓存。 */
+    @Provides
+    @Singleton
+    fun stockUniverse(
+        @ApplicationContext context: Context,
+        transport: QuoteTransport,
+    ): StockUniverse = EastmoneyUniverse.create(
+        transport = transport,
+        file = File(File(context.filesDir, "market"), EastmoneyUniverse.CACHE_FILE),
+    )
+
+    /** 雪球 Cookie 的读写入口，管理页与源适配器共用同一个文件。 */
+    @Provides
+    @Singleton
+    fun xueqiuCookieStore(@ApplicationContext context: Context): XueqiuCookieStore =
+        XueqiuCookieStore(File(File(context.filesDir, "market"), XueqiuCookieStore.FILE_NAME))
 
     @Provides
     @Singleton

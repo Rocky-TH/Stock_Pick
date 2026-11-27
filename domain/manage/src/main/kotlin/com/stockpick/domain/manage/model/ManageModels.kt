@@ -1,28 +1,45 @@
 package com.stockpick.domain.manage.model
 
+import com.stockpick.core.model.CodePlaceholders
+import com.stockpick.core.model.SourceProtocol
+
 /** 选源模式：自动打分排序，或用户钉死一个源（失败仍可降级）。 */
 enum class SourceMode { AUTO, MANUAL }
 
 /**
- * 用户自定义数据源：只有 URL 模板可配，报文格式固定按腾讯文本协议解析。
- * 这样"添加数据源"不会把解析器复杂度转嫁给用户，也避免任意 JSON 结构带来的维护成本。
+ * 用户自定义数据源：URL 模板 + 报文协议。
+ *
+ * JSON 协议不要求用户写解析规则，改为按常见字段别名自动识别（code/symbol/f12、price/last/current…），
+ * 覆盖大多数公开行情接口；识别不了的私有结构属于后续里程碑。
  */
 data class CustomSourceSpec(
     val id: String,
     val displayName: String,
     val urlTemplate: String,
     val priorScore: Double = DEFAULT_PRIOR,
+    val protocol: SourceProtocol = SourceProtocol.TENCENT_TEXT,
 ) {
     init {
         require(displayName.isNotBlank()) { "displayName must not be blank" }
         require(displayName.length <= MAX_NAME_LENGTH) { "displayName too long" }
         require(urlTemplate.startsWith("https://")) { "only https endpoints are allowed" }
-        require(urlTemplate.contains(CODE_PLACEHOLDER)) { "urlTemplate must contain $CODE_PLACEHOLDER" }
+        require(PLACEHOLDERS.any(urlTemplate::contains)) { "urlTemplate must contain a {code} placeholder" }
         require(priorScore in PRIOR_FLOOR..PRIOR_CEIL) { "priorScore must be in 0..100" }
     }
 
     companion object {
-        const val CODE_PLACEHOLDER = "{code}"
+        /** 腾讯风格：`sh600519,sz000001`。 */
+        const val CODE_PLACEHOLDER = CodePlaceholders.TENCENT
+
+        /** 东财风格：`1.600519,0.000001`。 */
+        const val SECID_PLACEHOLDER = CodePlaceholders.SECID
+
+        /** 雪球风格：`SH600519,SZ000001`。 */
+        const val XQ_PLACEHOLDER = CodePlaceholders.XQ
+
+        /** 模板至少要含一个占位符，否则无法按代码取数。 */
+        val PLACEHOLDERS: Set<String> = CodePlaceholders.ALL
+
         const val DEFAULT_PRIOR = 50.0
         const val MAX_NAME_LENGTH = 20
         private const val PRIOR_FLOOR = 0.0

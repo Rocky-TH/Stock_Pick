@@ -2,6 +2,7 @@ package com.stockpick.data.market.adapter.custom
 
 import com.stockpick.core.common.AppError
 import com.stockpick.core.common.Outcome
+import com.stockpick.core.model.SourceProtocol
 import com.stockpick.domain.market.model.Capability
 import com.stockpick.domain.market.spi.QuoteTransport
 import com.stockpick.domain.market.spi.RawResponse
@@ -25,13 +26,17 @@ class CustomTemplateSourceTest {
         }
     }
 
-    private fun source(transport: QuoteTransport, template: String = "https://example.com/q={code}") =
-        CustomTemplateSource(
-            transport = transport,
-            descriptor = CustomTemplateSource.descriptorOf("custom-proxy1", "自建代理", 48.0),
-            urlTemplate = template,
-            now = { Instant.ofEpochMilli(1_000L) },
-        )
+    private fun source(
+        transport: QuoteTransport,
+        template: String = "https://example.com/q={code}",
+        protocol: SourceProtocol = SourceProtocol.TENCENT_TEXT,
+    ) = CustomTemplateSource(
+        transport = transport,
+        descriptor = CustomTemplateSource.descriptorOf("custom-proxy1", "自建代理", 48.0),
+        urlTemplate = template,
+        protocol = protocol,
+        now = { Instant.ofEpochMilli(1_000L) },
+    )
 
     @Test
     fun `占位符按腾讯风格代码列表替换`() = runTest {
@@ -60,6 +65,28 @@ class CustomTemplateSourceTest {
     }
 
     @Test
+    fun `JSON 协议按字段别名解析`() = runTest {
+        val transport = FakeTransport(body = JSON_BODY)
+        val result = source(transport, protocol = SourceProtocol.JSON_ALIAS).snapshot(listOf("600519.SH"))
+        val quotes = (result as Outcome.Success).data
+        assertEquals(1, quotes.size)
+        assertEquals(1480.0, quotes.first().last)
+    }
+
+    @Test
+    fun `secid 占位符按东财风格替换`() = runTest {
+        val transport = FakeTransport(body = JSON_BODY)
+        srcWithSecid(transport).snapshot(listOf("600519.SH", "000001.SZ"))
+        assertEquals("https://example.com/q?secids=1.600519,0.000001", transport.lastUrl)
+    }
+
+    private fun srcWithSecid(transport: QuoteTransport) = source(
+        transport = transport,
+        template = "https://example.com/q?secids={secid}",
+        protocol = SourceProtocol.JSON_ALIAS,
+    )
+
+    @Test
     fun `模板缺少占位符直接拒绝`() = runTest {
         val transport = FakeTransport()
         val result = source(transport, template = "https://example.com/q=sh600519")
@@ -85,6 +112,8 @@ class CustomTemplateSourceTest {
 
         val BODY: String = tencentEntry("sh600519", "600519", "1470.00") +
             tencentEntry("sz000001", "000001", "12.20")
+
+        const val JSON_BODY = """{"data":[{"symbol":"SH600519","last":1480.0}]}"""
     }
 }
 

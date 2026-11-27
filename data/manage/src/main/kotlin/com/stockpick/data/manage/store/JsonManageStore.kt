@@ -5,6 +5,7 @@ import com.stockpick.core.common.Outcome
 import com.stockpick.domain.manage.model.CustomSourceSpec
 import com.stockpick.domain.manage.model.ManageSnapshot
 import com.stockpick.domain.manage.model.PoolKind
+import com.stockpick.core.model.SourceProtocol
 import com.stockpick.domain.manage.model.SourceMode
 import com.stockpick.domain.manage.model.SourceSettings
 import com.stockpick.domain.manage.model.StockPool
@@ -126,13 +127,24 @@ private data class CustomDto(
     val name: String,
     val url: String,
     val prior: Double,
+    val protocol: String = SourceProtocol.TENCENT_TEXT.name,
 ) {
-    fun toDomain(): CustomSourceSpec =
-        CustomSourceSpec(id = id, displayName = name, urlTemplate = url, priorScore = prior)
+    fun toDomain(): CustomSourceSpec = CustomSourceSpec(
+        id = id,
+        displayName = name,
+        urlTemplate = url,
+        priorScore = prior,
+        protocol = runCatching { SourceProtocol.valueOf(protocol) }.getOrDefault(SourceProtocol.TENCENT_TEXT),
+    )
 
     companion object {
-        fun from(spec: CustomSourceSpec): CustomDto =
-            CustomDto(id = spec.id, name = spec.displayName, url = spec.urlTemplate, prior = spec.priorScore)
+        fun from(spec: CustomSourceSpec): CustomDto = CustomDto(
+            id = spec.id,
+            name = spec.displayName,
+            url = spec.urlTemplate,
+            prior = spec.priorScore,
+            protocol = spec.protocol.name,
+        )
     }
 }
 

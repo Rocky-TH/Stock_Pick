@@ -55,6 +55,25 @@ fun TextInputDialog(spec: InputSpec, onConfirm: (String) -> Unit, onDismiss: () 
     )
 }
 
+/** 删除类操作的二次确认：误触代价是数据丢失，必须显式确认。 */
+@Suppress("LongParameterList") // 确认弹窗固定五项：标题、正文、确认文案、确认/取消回调
+@Composable
+fun ConfirmDialog(
+    title: String,
+    message: String,
+    confirmLabel: String = "确定",
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(message) },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(confirmLabel) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
+}
+
 /** 策略草稿：名称 + 参数键值。 */
 data class StrategyDraft(val name: String, val params: Map<String, String>)
 

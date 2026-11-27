@@ -29,6 +29,7 @@ fun StrategyTab(ctx: ManagerContext, snapshot: ManageSnapshot) {
     val scope = rememberCoroutineScope()
     var adding by remember { mutableStateOf<StrategyCategory?>(null) }
     var editing by remember { mutableStateOf<StrategyItem?>(null) }
+    var deleting by remember { mutableStateOf<StrategyItem?>(null) }
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
@@ -45,9 +46,7 @@ fun StrategyTab(ctx: ManagerContext, snapshot: ManageSnapshot) {
                         ctx.run(scope) { ctx.repository.setStrategyEnabled(item.id, enabled) }
                     },
                     onEdit = { item -> editing = item },
-                    onDelete = { item ->
-                        ctx.run(scope) { ctx.repository.deleteStrategy(item.id) }
-                    },
+                    onDelete = { item -> deleting = item },
                     onAdd = { adding = category },
                 ),
             )
@@ -74,6 +73,18 @@ fun StrategyTab(ctx: ManagerContext, snapshot: ManageSnapshot) {
                 ctx.run(scope) { ctx.repository.updateStrategy(item.id, draft.name, draft.params) }
             },
             onDismiss = { editing = null },
+        )
+    }
+    deleting?.let { item ->
+        ConfirmDialog(
+            title = "删除策略",
+            message = "将删除「${item.name}」（${item.category.label}）。此操作不可撤销，确定吗？",
+            confirmLabel = "删除",
+            onConfirm = {
+                deleting = null
+                ctx.run(scope) { ctx.repository.deleteStrategy(item.id) }
+            },
+            onDismiss = { deleting = null },
         )
     }
 }

@@ -21,10 +21,13 @@ import androidx.compose.ui.unit.dp
 import com.stockpick.app.debug.MarketStatusScreen
 import com.stockpick.app.manage.ManagerContext
 import com.stockpick.app.manage.ManagerScreen
+import com.stockpick.app.manage.Messenger
+import com.stockpick.app.manage.XueqiuCookieStore
 import com.stockpick.core.designsystem.StockPickTheme
 import com.stockpick.domain.manage.repository.ManageRepository
 import com.stockpick.domain.market.router.SourceRouter
 import com.stockpick.domain.market.spi.QuoteTransport
+import com.stockpick.domain.market.spi.StockUniverse
 import com.stockpick.feature.score.ScoreScreen
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -40,6 +43,12 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var quoteTransport: QuoteTransport
 
+    @Inject
+    lateinit var stockUniverse: StockUniverse
+
+    @Inject
+    lateinit var cookieStore: XueqiuCookieStore
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val debug = BuildConfig.DEBUG
@@ -54,7 +63,14 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun AppRoot(debug: Boolean) {
         val ctx = remember {
-            ManagerContext(manageRepository, sourceRouter, quoteTransport) {}
+            ManagerContext(
+                repository = manageRepository,
+                router = sourceRouter,
+                transport = quoteTransport,
+                universe = stockUniverse,
+                credentials = cookieStore,
+                messenger = Messenger({}, {}),
+            )
         }
         var page by remember { mutableStateOf(0) }
         Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
