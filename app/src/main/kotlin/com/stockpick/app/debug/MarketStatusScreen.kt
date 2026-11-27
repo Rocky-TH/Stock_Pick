@@ -12,6 +12,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -20,17 +21,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stockpick.core.common.Outcome
 import com.stockpick.core.model.Quote
+import com.stockpick.domain.market.model.ScoreBreakdown
 import com.stockpick.domain.market.model.SourceHealth
 import com.stockpick.domain.market.repository.QuoteBatch
 import com.stockpick.domain.market.repository.SourceChangeEvent
 import com.stockpick.domain.market.router.SourceRouter
 import com.stockpick.domain.market.selection.ElectionResult
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDateTime
@@ -56,8 +61,14 @@ fun MarketStatusScreen(router: SourceRouter, modifier: Modifier = Modifier) {
 
 @Composable
 private fun MarketStatusContent(state: MarketDebugState, modifier: Modifier = Modifier) {
-    val scope = rememberCoroutineScope()
-    val refresh: () -> Unit = { scope.launch { state.refresh() } }
+    LaunchedEffect(state.autoRefresh) {
+        if (!state.autoRefresh) return@LaunchedEffect
+        while (true) {
+            delay(AUTO_REFRESH_MS)
+            state.refresh()
+        }
+    }
+
     Scaffold(modifier = modifier) { padding ->
         Column(
             modifier = Modifier
@@ -68,23 +79,44 @@ private fun MarketStatusContent(state: MarketDebugState, modifier: Modifier = Mo
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text("行情源自检（debug）", style = MaterialTheme.typography.titleLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = refresh, enabled = !state.busy) {
-                    Text(if (state.busy) "请求中…" else "刷新")
-                }
-                Text("上次刷新：${state.lastRefresh}", fontSize = 12.sp)
-            }
-            state.error?.let { Text("错误：$it", fontSize = 12.sp) }
-            state.election?.let { ElectionCard(it, state.health) }
-            state.batch?.let { BatchCard(it) }
-            EventCard(state.events)
-            Text(
-                "分数 = 成功率 40% + 延迟 37% + 新鲜度 13% + 稳定性 10%；" +
-                    "延迟 ≥1200ms 记 0 分，≤150ms 记满分。",
-                fontSize = 11.sp,
-            )
+            RefreshBar(state)
+            MarketCards(state)
         }
     }
+}
+
+@Composable
+private fun RefreshBar(state: MarketDebugState) {
+    val scope = rememberCoroutineScope()
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Button(onClick = { scope.launch { state.refresh() } }, enabled = !state.busy) {
+            Text(if (state.busy) "请求中…" else "刷新")
+        }
+        Column {
+            Text("上次刷新：${state.lastRefresh}", fontSize = 12.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Switch(
+                    checked = state.autoRefresh,
+                    onCheckedChange = { state.autoRefresh = it },
+                    modifier = Modifier.scale(SWITCH_SCALE),
+                )
+                Text("每 ${AUTO_REFRESH_MS / MILLIS_PER_SECOND}s 自动刷新", fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MarketCards(state: MarketDebugState) {
+    state.error?.let { Text("错误：$it", fontSize = 12.sp) }
+    state.election?.let { ElectionCard(it, state.health) }
+    state.batch?.let { BatchCard(it) }
+    EventCard(state.events)
+    Text(
+        "分数 = 成功率 40% + 延迟 37% + 新鲜度 13% + 稳定性 10%；" +
+            "延迟 ≥1200ms 记 0 分，≤150ms 记满分。",
+        fontSize = 11.sp,
+    )
 }
 
 /** 自检页的取数与状态：bootstrap → 报价 → 立即重算 → 读健康快照。 */
@@ -95,6 +127,7 @@ private class MarketDebugState(private val router: SourceRouter) {
     var error by mutableStateOf<String?>(null)
     var events by mutableStateOf<List<SourceChangeEvent>>(emptyList())
     var busy by mutableStateOf(false)
+    var autoRefresh by mutableStateOf(true)
     var lastRefresh by mutableStateOf("—")
 
     fun pushEvent(event: SourceChangeEvent) {
@@ -102,11 +135,15 @@ private class MarketDebugState(private val router: SourceRouter) {
     }
 
     suspend fun refresh() {
+        if (busy) return
         busy = true
         error = null
-        when (val boot = router.bootstrap()) {
-            is Outcome.Success -> election = boot.data
-            is Outcome.Failure -> error = boot.error.toString()
+        // 只有首轮需要 bootstrap；后续刷新只取报价并重算，避免刷屏切换事件
+        if (election == null) {
+            when (val boot = router.bootstrap()) {
+                is Outcome.Success -> election = boot.data
+                is Outcome.Failure -> error = boot.error.toString()
+            }
         }
         when (val quotes = router.quotes(DEMO_CODES)) {
             is Outcome.Success -> {
@@ -137,6 +174,7 @@ private fun ElectionCard(election: ElectionResult, health: Map<String, SourceHea
                         fontFamily = FontFamily.Monospace,
                     )
                     Text(health[score.sourceId].describe(), fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                    Text(score.breakdown.describe(), fontSize = 11.sp, fontFamily = FontFamily.Monospace)
                 }
             }
             election.excluded.forEach { excluded ->
@@ -153,6 +191,13 @@ private fun SourceHealth?.describe(): String {
     val failures = this?.consecutiveFailures ?: 0
     return "样本=$samples  成功率=$successRate  p95=${p95}ms  连续失败=$failures"
 }
+
+/** 把 0~1 的四个分项摊开，便于核对权重是否按预期起作用。 */
+private fun ScoreBreakdown.describe(): String =
+    "分项 成功=${successDim.whole()} 延迟=${latencyDim.whole()} " +
+        "新鲜=${freshnessDim.whole()} 稳定=${stabilityDim.whole()}"
+
+private fun Double.whole(): String = java.lang.String.format(java.util.Locale.US, "%.0f", this * PERCENT)
 
 @Composable
 private fun BatchCard(batch: QuoteBatch) {
@@ -214,7 +259,12 @@ private val SHANGHAI: ZoneId = ZoneId.of("Asia/Shanghai")
 private val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
 private val DEMO_CODES = listOf("600519.SH", "000001.SZ", "300750.SZ")
 private const val EVENT_KEEP = 10
+private const val AUTO_REFRESH_MS = 15_000L
+private const val MILLIS_PER_SECOND = 1_000L
+private const val SWITCH_SCALE = 0.8f
 private const val WAN_LOT = 10_000L
 private const val ONE_YI = 100_000_000.0
 private const val PERCENT = 100.0
 private const val DEFAULT_SUCCESS_RATE = 0.5
+
+

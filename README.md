@@ -50,7 +50,7 @@ gradle clean :app:assembleDebug test detekt
 & "D:\Program\android-sdk\platform-tools\adb.exe" shell am start -n com.stockpick.app/.MainActivity
 ```
 
-debug 构建首屏即「行情源自检」页（release 仍走评分榜占位）：一次 bootstrap + 一轮真实报价 + 立即重算，把选源结果、各源样本/成功率/p95、报价与切换事件全部摊在屏幕上，点「刷新」可看分数随样本变化。
+debug 构建首屏即「行情源自检」页（release 仍走评分榜占位）：一次 bootstrap + 每 15s 自动报价（可关）+ 立即重算，把选源结果、各源样本/成功率/p95、四项分项得分、报价与切换事件全部摊在屏幕上，便于核对权重是否按预期起作用。
 
 ![模拟器自检页](docs/preview-market-debug.png)
 
@@ -106,4 +106,5 @@ debug 构建首屏即「行情源自检」页（release 仍走评分榜占位）
 ## 下一步
 
 进入 M3：评分算法块（因子引擎 + 算法 SPI 注册表 + 内置算法 + 参数 Schema）。行情块还需补：雪球 Cookie 真机联调、跨网络再采一轮延迟样本、WebSocket 推送。
+
 
