@@ -210,6 +210,51 @@ class SourceRouterTest {
         assertTrue(stat.lastSuccessEpochMs > 0)
     }
 
+    @Test
+    fun `管理页禁用的源被剔除且不参与打分`() = runTest {
+        val subject = router(
+            listOf(
+                FakeSource(descriptor("tencent", prior = 82.0)) { Outcome.Success(listOf(quote("600519.SH"))) },
+                FakeSource(descriptor("sina", prior = 60.0)) { Outcome.Success(listOf(quote("600519.SH"))) },
+            ),
+        )
+        subject.bootstrap()
+        val election = subject.setSelectionOverride(setOf("tencent"), null).successOrFail()
+        assertEquals("sina", election.primary?.sourceId)
+        assertTrue(election.excluded.any { it.sourceId == "tencent" && it.reason == "disabled by user" })
+        assertEquals(listOf("sina"), subject.lastSelection()?.chain?.map { it.sourceId })
+    }
+
+    @Test
+    fun `手动钉选让低分源成为首选`() = runTest {
+        val subject = router(
+            listOf(
+                FakeSource(descriptor("tencent", prior = 82.0)) { Outcome.Success(listOf(quote("600519.SH"))) },
+                FakeSource(descriptor("sina", prior = 55.0)) { Outcome.Success(listOf(quote("600519.SH"))) },
+            ),
+        )
+        subject.bootstrap()
+        val election = subject.setSelectionOverride(emptySet(), "sina").successOrFail()
+        assertEquals("sina", election.primary?.sourceId)
+        assertTrue(election.manual)
+        assertEquals("sina", subject.currentSourceId())
+    }
+
+    @Test
+    fun `运行期注册的自定义源参与选源`() = runTest {
+        val subject = router(
+            listOf(FakeSource(descriptor("tencent", prior = 70.0)) { Outcome.Success(listOf(quote("600519.SH"))) }),
+        )
+        subject.bootstrap()
+        val custom = FakeSource(descriptor("custom-proxy1", prior = 75.0)) {
+            Outcome.Success(listOf(quote("600519.SH")))
+        }
+        val election = subject.setExtraSources(listOf(custom)).successOrFail()
+        assertEquals("custom-proxy1", election.primary?.sourceId)
+        val batch = subject.quotes(listOf("600519.SH")).successOrFail()
+        assertEquals("custom-proxy1", batch.sourceId)
+    }
+
     private companion object {
         const val TIMEOUT_MS = 5_000L
     }

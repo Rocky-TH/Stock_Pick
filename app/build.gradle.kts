@@ -47,7 +47,9 @@ dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:network"))
     implementation(project(":domain:market"))
+    implementation(project(":domain:manage"))
     implementation(project(":data:market"))
+    implementation(project(":data:manage"))
     implementation(libs.kotlinx.coroutines.core)
 
     implementation(platform(libs.compose.bom))
@@ -59,4 +61,5 @@ dependencies {
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
 }
+
 

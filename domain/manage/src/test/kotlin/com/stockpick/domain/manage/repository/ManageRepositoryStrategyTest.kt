@@ -1,0 +1,87 @@
+package com.stockpick.domain.manage.repository
+
+import com.stockpick.core.common.Outcome
+import com.stockpick.domain.manage.model.ManageDefaults
+import com.stockpick.domain.manage.model.StrategyCategory
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class ManageRepositoryStrategyTest {
+    private fun repository(store: FakeManageStore = FakeManageStore()) = ManageRepository(store)
+
+    @Test
+    fun `四类策略各有出厂示例`() = runTest {
+        val repo = repository()
+        repo.load()
+        val categories = repo.state.value.strategies.map { it.category }.distinct().sorted()
+        assertEquals(StrategyCategory.entries.sorted(), categories)
+        assertTrue(repo.state.value.strategies.all { it.enabled })
+    }
+
+    @Test
+    fun `新增策略归属到选中的分类`() = runTest {
+        val repo = repository()
+        repo.load()
+        val result = repo.createStrategy(
+            StrategyCategory.PICK,
+            "量价齐升",
+            mapOf(" 量比 " to " 2.5 ", "" to "x"),
+        )
+        assertTrue(result is Outcome.Success)
+        val item = repo.state.value.strategies.first { it.name == "量价齐升" }
+        assertEquals(StrategyCategory.PICK, item.category)
+        assertEquals(mapOf("量比" to "2.5"), item.params)
+        assertTrue(!item.builtIn)
+    }
+
+    @Test
+    fun `同类策略名称重复被拒绝`() = runTest {
+        val repo = repository()
+        repo.load()
+        repo.createStrategy(StrategyCategory.BUY, "分批建仓", emptyMap())
+        assertTrue(repo.createStrategy(StrategyCategory.BUY, "分批建仓", emptyMap()) is Outcome.Failure)
+        assertTrue(repo.createStrategy(StrategyCategory.SELL, "分批建仓", emptyMap()) is Outcome.Success)
+    }
+
+    @Test
+    fun `策略可改名改参并停用`() = runTest {
+        val repo = repository()
+        repo.load()
+        repo.createStrategy(StrategyCategory.SELL, "移动止盈", mapOf("回撤" to "5%"))
+        val item = repo.state.value.strategies.first { it.name == "移动止盈" }
+        assertTrue(repo.updateStrategy(item.id, "移动止盈v2", mapOf("回撤" to "8%")) is Outcome.Success)
+        val updated = repo.state.value.strategies.first { it.id == item.id }
+        assertEquals("移动止盈v2", updated.name)
+        assertEquals("8%", updated.params["回撤"])
+        assertTrue(repo.setStrategyEnabled(item.id, false) is Outcome.Success)
+        assertTrue(!repo.state.value.strategies.first { it.id == item.id }.enabled)
+    }
+
+    @Test
+    fun `内置策略不可删除但可停用`() = runTest {
+        val repo = repository()
+        repo.load()
+        assertTrue(repo.deleteStrategy(ManageDefaults.STRATEGY_SELL_STOP) is Outcome.Failure)
+        assertTrue(repo.setStrategyEnabled(ManageDefaults.STRATEGY_SELL_STOP, false) is Outcome.Success)
+    }
+
+    @Test
+    fun `删除自建策略后快照不再包含`() = runTest {
+        val repo = repository()
+        repo.load()
+        repo.createStrategy(StrategyCategory.SCORE, "自定义打分", emptyMap())
+        val item = repo.state.value.strategies.first { it.name == "自定义打分" }
+        assertTrue(repo.deleteStrategy(item.id) is Outcome.Success)
+        assertTrue(repo.state.value.strategies.none { it.id == item.id })
+    }
+
+    @Test
+    fun `存量配置缺内置项时自动补齐`() = runTest {
+        val store = FakeManageStore(current = ManageDefaults.snapshot().copy(pools = emptyList()))
+        val repo = repository(store)
+        repo.load()
+        assertEquals(2, repo.state.value.pools.count { it.builtIn })
+    }
+}

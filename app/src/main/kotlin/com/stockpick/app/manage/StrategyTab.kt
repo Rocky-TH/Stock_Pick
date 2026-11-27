@@ -1,0 +1,113 @@
+package com.stockpick.app.manage
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Card
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.stockpick.domain.manage.model.ManageSnapshot
+import com.stockpick.domain.manage.model.StrategyCategory
+import com.stockpick.domain.manage.model.StrategyItem
+
+/** 策略管理：按四类分组，内置可停用不可删，新建/编辑改参数键值。 */
+@Suppress("LongMethod") // 同类组合清单：四类分组 + 两个弹窗入口
+@Composable
+fun StrategyTab(ctx: ManagerContext, snapshot: ManageSnapshot) {
+    val scope = rememberCoroutineScope()
+    var adding by remember { mutableStateOf<StrategyCategory?>(null) }
+    var editing by remember { mutableStateOf<StrategyItem?>(null) }
+
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        SectionHeader("策略管理", "选股 / 打分 / 买入 / 卖出四类；参数以键值保存，供引擎解释")
+        StrategyCategory.entries.forEach { category ->
+            val items = snapshot.strategies.filter { it.category == category }
+            StrategyCategoryBlock(
+                category = category,
+                items = items,
+                actions = StrategyActions(
+                    onToggle = { item, enabled ->
+                        ctx.run(scope) { ctx.repository.setStrategyEnabled(item.id, enabled) }
+                    },
+                    onEdit = { item -> editing = item },
+                    onDelete = { item ->
+                        ctx.run(scope) { ctx.repository.deleteStrategy(item.id) }
+                    },
+                    onAdd = { adding = category },
+                ),
+            )
+        }
+    }
+
+    adding?.let { category ->
+        StrategyDialog(
+            title = "新增${category.label}",
+            draft = StrategyDraft("", emptyMap()),
+            onConfirm = { draft ->
+                adding = null
+                ctx.run(scope) { ctx.repository.createStrategy(category, draft.name, draft.params) }
+            },
+            onDismiss = { adding = null },
+        )
+    }
+    editing?.let { item ->
+        StrategyDialog(
+            title = "编辑${item.category.label}",
+            draft = StrategyDraft(item.name, item.params),
+            onConfirm = { draft ->
+                editing = null
+                ctx.run(scope) { ctx.repository.updateStrategy(item.id, draft.name, draft.params) }
+            },
+            onDismiss = { editing = null },
+        )
+    }
+}
+
+@Composable
+private fun StrategyCategoryBlock(
+    category: StrategyCategory,
+    items: List<StrategyItem>,
+    actions: StrategyActions,
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("${category.label}（${items.count { it.enabled }}/${items.size} 启用）", fontSize = 13.sp)
+            items.forEach { item ->
+                StrategyRowRow(item, actions)
+            }
+            androidx.compose.material3.TextButton(onClick = actions.onAdd) {
+                Text("+ 新增${category.label}")
+            }
+        }
+    }
+}
+
+@Composable
+private fun StrategyRowRow(item: StrategyItem, actions: StrategyActions) {
+    StrategyCard(
+        item = item,
+        actions = StrategyActions(
+            onToggle = { _, enabled -> actions.onToggle(item, enabled) },
+            onEdit = { actions.onEdit(item) },
+            onDelete = { actions.onDelete(item) },
+            onAdd = actions.onAdd,
+        ),
+    )
+}
+
+

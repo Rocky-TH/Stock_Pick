@@ -25,10 +25,13 @@ include(
     ":core:ui",
     ":core:testing",
     ":domain:market",
+    ":domain:manage",
     ":domain:score",
     ":algo:api",
     ":engine:factor",
     ":engine:score",
     ":data:market",
+    ":data:manage",
     ":feature:score",
 )
+

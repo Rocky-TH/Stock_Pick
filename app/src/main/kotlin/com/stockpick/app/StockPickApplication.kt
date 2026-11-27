@@ -3,7 +3,13 @@ package com.stockpick.app
 import android.app.Application
 import android.util.Log
 import com.stockpick.core.common.Outcome
+import com.stockpick.data.market.adapter.custom.CustomTemplateSource
+import com.stockpick.domain.manage.model.SourceMode
+import com.stockpick.domain.manage.model.SourceSettings
+import com.stockpick.domain.manage.repository.ManageRepository
 import com.stockpick.domain.market.router.SourceRouter
+import com.stockpick.domain.market.spi.MarketDataSource
+import com.stockpick.domain.market.spi.QuoteTransport
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -16,18 +22,42 @@ class StockPickApplication : Application() {
     @Inject
     lateinit var sourceRouter: SourceRouter
 
+    @Inject
+    lateinit var manageRepository: ManageRepository
+
+    @Inject
+    lateinit var quoteTransport: QuoteTransport
+
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     override fun onCreate() {
         super.onCreate()
         applicationScope.launch {
-            val result = sourceRouter.bootstrap()
+            val settings = loadSettings()
+            sourceRouter.setExtraSources(customSources(settings))
+            val pinned = settings.pinnedSourceId.takeIf { settings.mode == SourceMode.MANUAL }
+            val result = sourceRouter.setSelectionOverride(settings.disabledSourceIds, pinned)
             when (result) {
                 is Outcome.Success -> Log.i(TAG, "market source elected: ${result.data.primary?.sourceId}")
                 is Outcome.Failure -> Log.w(TAG, "market bootstrap failed: ${result.error}")
             }
         }
     }
+
+    private suspend fun loadSettings(): SourceSettings = when (val result = manageRepository.load()) {
+        is Outcome.Success -> result.data.source
+        is Outcome.Failure -> SourceSettings()
+    }
+
+    /** 把用户登记的自定义源实例化；首版固定腾讯文本协议。 */
+    private fun customSources(settings: SourceSettings): List<MarketDataSource> =
+        settings.customSources.map { spec ->
+            CustomTemplateSource(
+                transport = quoteTransport,
+                descriptor = CustomTemplateSource.descriptorOf(spec.id, spec.displayName, spec.priorScore),
+                urlTemplate = spec.urlTemplate,
+            )
+        }
 
     private companion object {
         const val TAG = "StockPick"

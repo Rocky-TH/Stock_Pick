@@ -1,0 +1,222 @@
+package com.stockpick.domain.manage.repository
+
+import com.stockpick.core.common.AppError
+import com.stockpick.core.common.Outcome
+import com.stockpick.domain.manage.codec.SymbolRules
+import com.stockpick.domain.manage.model.CustomSourceSpec
+import com.stockpick.domain.manage.model.ManageDefaults
+import com.stockpick.domain.manage.model.ManageSnapshot
+import com.stockpick.domain.manage.model.PoolKind
+import com.stockpick.domain.manage.model.SourceMode
+import com.stockpick.domain.manage.model.StockPool
+import com.stockpick.domain.manage.model.StrategyCategory
+import com.stockpick.domain.manage.model.StrategyItem
+import com.stockpick.domain.manage.spi.ManageStore
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.UUID
+
+/**
+ * 管理域统一入口：数据源配置、股票池、策略三块共用一份快照，一次落盘。
+ *
+ * 写操作一律"先改内存副本 → 落盘成功 → 才替换对外状态"，
+ * 避免磁盘失败时 UI 显示已生效、重启后又回滚。
+ */
+@Suppress("TooManyFunctions") // 三块管理能力集中在一个仓储，拆开反而要共享同一把锁与同一份快照
+class ManageRepository(
+    private val store: ManageStore,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    private val mutex = Mutex()
+    private var snapshot: ManageSnapshot = ManageDefaults.ordered(ManageDefaults.snapshot())
+    private val mutableState = MutableStateFlow(snapshot)
+
+    val state: StateFlow<ManageSnapshot> = mutableState.asStateFlow()
+
+    suspend fun load(): Outcome<ManageSnapshot> = mutex.withLock {
+        val loaded = runCatching { store.load() }.getOrNull()
+        val merged = ManageDefaults.ordered(ManageDefaults.merge(loaded ?: ManageDefaults.snapshot()))
+        snapshot = merged
+        mutableState.value = merged
+        Outcome.Success(merged)
+    }
+
+    suspend fun setSourceMode(mode: SourceMode, pinnedSourceId: String?): Outcome<ManageSnapshot> = commit { current ->
+        val pinned = pinnedSourceId?.trim()?.ifBlank { null }
+        if (mode == SourceMode.MANUAL) {
+            if (pinned == null) return@commit invalid("mode", "手动模式必须指定一个数据源")
+            if (pinned in current.source.disabledSourceIds) {
+                return@commit invalid("pinnedSourceId", "$pinned 已被禁用，不能钉选")
+            }
+        }
+        val next = current.copy(source = current.source.copy(mode = mode, pinnedSourceId = pinned))
+        Outcome.Success(next)
+    }
+
+    suspend fun setSourceEnabled(sourceId: String, enabled: Boolean): Outcome<ManageSnapshot> = commit { current ->
+        val disabled = current.source.disabledSourceIds.toMutableSet()
+        if (enabled) disabled.remove(sourceId) else disabled.add(sourceId)
+        val totalSources = BUILTIN_SOURCE_IDS.size + current.source.customSources.size
+        if (disabled.size >= totalSources) {
+            return@commit invalid("disabledSourceIds", "至少要保留一个可用数据源")
+        }
+        val pinned = current.source.pinnedSourceId?.takeIf { it !in disabled }
+        val settings = current.source.copy(disabledSourceIds = disabled, pinnedSourceId = pinned)
+        Outcome.Success(current.copy(source = settings))
+    }
+
+    suspend fun addCustomSource(spec: CustomSourceSpec): Outcome<ManageSnapshot> = commit { current ->
+        if (spec.id in RESERVED_SOURCE_IDS) {
+            return@commit invalid("id", "${spec.id} 与内置源冲突")
+        }
+        if (current.source.customSources.any { it.id == spec.id }) {
+            return@commit invalid("id", "数据源 ${spec.id} 已存在")
+        }
+        val next = current.copy(source = current.source.copy(customSources = current.source.customSources + spec))
+        Outcome.Success(next)
+    }
+
+    suspend fun removeCustomSource(sourceId: String): Outcome<ManageSnapshot> = commit { current ->
+        val remain = current.source.customSources.filterNot { it.id == sourceId }
+        val disabled = current.source.disabledSourceIds - sourceId
+        val pinned = current.source.pinnedSourceId?.takeIf { it != sourceId }
+        val manualWithoutPin = pinned == null && current.source.mode == SourceMode.MANUAL
+        val mode = if (manualWithoutPin) SourceMode.AUTO else current.source.mode
+        Outcome.Success(
+            current.copy(
+                source = current.source.copy(
+                    customSources = remain,
+                    disabledSourceIds = disabled,
+                    pinnedSourceId = pinned,
+                    mode = mode,
+                ),
+            ),
+        )
+    }
+
+    suspend fun createPool(name: String, kind: PoolKind, symbols: String): Outcome<ManageSnapshot> = commit { current ->
+        val cleanName = checkedName(name) ?: return@commit invalid("name", "股票池名称需为 1~${StockPool.NAME_LIMIT} 字")
+        val codes = resolveSymbols(kind, symbols) ?: return@commit invalid("symbols", "股票代码无法解析")
+        if (current.pools.any { it.name == cleanName }) return@commit invalid("name", "股票池名称重复")
+        val pool = StockPool(id = newId("pool"), name = cleanName, kind = kind, symbols = codes)
+        Outcome.Success(current.copy(pools = current.pools + pool))
+    }
+
+    suspend fun renamePool(poolId: String, name: String): Outcome<ManageSnapshot> = commit { current ->
+        val cleanName = checkedName(name) ?: return@commit invalid("name", "股票池名称需为 1~${StockPool.NAME_LIMIT} 字")
+        val target = current.pools.firstOrNull { it.id == poolId } ?: return@commit missing(poolId)
+        if (target.builtIn) return@commit invalid("poolId", "内置股票池名称固定，可改自选池")
+        if (current.pools.any { it.name == cleanName && it.id != poolId }) {
+            return@commit invalid("name", "股票池名称重复")
+        }
+        val renamed = current.pools.map { if (it.id == poolId) target.copy(name = cleanName) else it }
+        Outcome.Success(current.copy(pools = renamed))
+    }
+
+    suspend fun deletePool(poolId: String): Outcome<ManageSnapshot> = commit { current ->
+        val target = current.pools.firstOrNull { it.id == poolId } ?: return@commit missing(poolId)
+        if (target.builtIn) return@commit invalid("poolId", "内置股票池不可删除")
+        Outcome.Success(current.copy(pools = current.pools.filterNot { it.id == poolId }))
+    }
+
+    suspend fun setPoolSymbols(poolId: String, symbols: String): Outcome<ManageSnapshot> = commit { current ->
+        val target = current.pools.firstOrNull { it.id == poolId } ?: return@commit missing(poolId)
+        if (target.kind != PoolKind.CUSTOM) {
+            return@commit invalid("symbols", "内置范围池由交易所范围决定，不支持手工编辑代码")
+        }
+        val codes = resolveSymbols(target.kind, symbols) ?: return@commit invalid("symbols", "股票代码无法解析")
+        val updated = current.pools.map { if (it.id == poolId) target.copy(symbols = codes) else it }
+        Outcome.Success(current.copy(pools = updated))
+    }
+
+    suspend fun createStrategy(
+        category: StrategyCategory,
+        name: String,
+        params: Map<String, String>,
+    ): Outcome<ManageSnapshot> = commit { current ->
+        val cleanName = checkedName(name) ?: return@commit invalid("name", "策略名称需为 1~${StrategyItem.NAME_LIMIT} 字")
+        if (current.strategies.any { it.category == category && it.name == cleanName }) {
+            return@commit invalid("name", "同类策略名称重复")
+        }
+        val item = StrategyItem(id = newId("stg"), category = category, name = cleanName, params = cleanParams(params))
+        Outcome.Success(current.copy(strategies = current.strategies + item))
+    }
+
+    suspend fun updateStrategy(
+        strategyId: String,
+        name: String,
+        params: Map<String, String>,
+    ): Outcome<ManageSnapshot> = commit { current ->
+        val target = current.strategies.firstOrNull { it.id == strategyId } ?: return@commit missing(strategyId)
+        val cleanName = checkedName(name) ?: return@commit invalid("name", "策略名称需为 1~${StrategyItem.NAME_LIMIT} 字")
+        val updated = target.copy(name = cleanName, params = cleanParams(params))
+        Outcome.Success(current.copy(strategies = current.strategies.map { if (it.id == strategyId) updated else it }))
+    }
+
+    suspend fun setStrategyEnabled(strategyId: String, enabled: Boolean): Outcome<ManageSnapshot> = commit { current ->
+        val target = current.strategies.firstOrNull { it.id == strategyId } ?: return@commit missing(strategyId)
+        Outcome.Success(current.copy(strategies = current.strategies.map {
+            if (it.id == strategyId) target.copy(enabled = enabled) else it
+        }))
+    }
+
+    suspend fun deleteStrategy(strategyId: String): Outcome<ManageSnapshot> = commit { current ->
+        val target = current.strategies.firstOrNull { it.id == strategyId } ?: return@commit missing(strategyId)
+        if (target.builtIn) return@commit invalid("strategyId", "内置策略不可删除，可停用")
+        Outcome.Success(current.copy(strategies = current.strategies.filterNot { it.id == strategyId }))
+    }
+
+    private suspend fun commit(block: (ManageSnapshot) -> Outcome<ManageSnapshot>): Outcome<ManageSnapshot> =
+        mutex.withLock {
+            when (val next = block(snapshot)) {
+                is Outcome.Failure -> next
+                is Outcome.Success -> {
+                    val saved = store.save(ManageDefaults.ordered(next.data))
+                    when (saved) {
+                        is Outcome.Failure -> saved
+                        is Outcome.Success -> {
+                            snapshot = ManageDefaults.ordered(next.data)
+                            mutableState.value = snapshot
+                            Outcome.Success(snapshot)
+                        }
+                    }
+                }
+            }
+        }
+
+    private fun resolveSymbols(kind: PoolKind, raw: String): List<String>? {
+        if (kind != PoolKind.CUSTOM) return emptyList()
+        val codes = SymbolRules.normalizeAll(raw)
+        return codes.takeIf { it.isNotEmpty() }
+    }
+
+    private fun checkedName(raw: String): String? {
+        val name = raw.trim()
+        return name.takeIf { it.isNotEmpty() && it.length <= StockPool.NAME_LIMIT }
+    }
+
+    private fun cleanParams(params: Map<String, String>): Map<String, String> = params
+        .map { (key, value) -> key.trim() to value.trim() }
+        .filter { (key, value) -> key.isNotEmpty() && value.isNotEmpty() }
+        .toMap()
+
+    private fun newId(prefix: String): String = "$prefix-${UUID.randomUUID().toString().take(ID_TAIL)}"
+
+    private fun invalid(field: String, reason: String): Outcome<ManageSnapshot> =
+        Outcome.Failure(AppError.InvalidConfig(field, reason))
+
+    private fun missing(id: String): Outcome<ManageSnapshot> =
+        Outcome.Failure(AppError.InvalidConfig("id", "找不到对象：$id"))
+
+    private companion object {
+        const val ID_TAIL = 8
+        val BUILTIN_SOURCE_IDS = setOf("tencent", "eastmoney", "sina", "xueqiu")
+        val RESERVED_SOURCE_IDS: Set<String> = BUILTIN_SOURCE_IDS
+    }
+}
+
+
+

@@ -1,0 +1,95 @@
+package com.stockpick.data.manage.store
+
+import com.stockpick.core.common.Outcome
+import com.stockpick.domain.manage.model.CustomSourceSpec
+import com.stockpick.domain.manage.model.ManageDefaults
+import com.stockpick.domain.manage.model.ManageSnapshot
+import com.stockpick.domain.manage.model.PoolKind
+import com.stockpick.domain.manage.model.SourceMode
+import com.stockpick.domain.manage.model.SourceSettings
+import com.stockpick.domain.manage.model.StockPool
+import com.stockpick.domain.manage.model.StrategyCategory
+import com.stockpick.domain.manage.model.StrategyItem
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.io.File
+
+class JsonManageStoreTest {
+    @TempDir
+    lateinit var dir: File
+
+    private fun store(file: File = File(dir, JsonManageStore.FILE_NAME)) = JsonManageStore.create(file)
+
+    private fun sample() = ManageSnapshot(
+        source = SourceSettings(
+            mode = SourceMode.MANUAL,
+            pinnedSourceId = "tencent",
+            disabledSourceIds = setOf("xueqiu"),
+            customSources = listOf(
+                CustomSourceSpec(
+                    id = "custom-proxy1",
+                    displayName = "自建代理",
+                    urlTemplate = "https://example.com/q={code}",
+                    priorScore = 48.0,
+                ),
+            ),
+        ),
+        pools = ManageDefaults.pools() + StockPool(
+            id = "pool-abc12345",
+            name = "核心持仓",
+            kind = PoolKind.CUSTOM,
+            symbols = listOf("600519.SH", "000001.SZ"),
+        ),
+        strategies = ManageDefaults.strategies() + StrategyItem(
+            id = "stg-abc12345",
+            category = StrategyCategory.BUY,
+            name = "分批建仓",
+            params = mapOf("档位" to "3"),
+        ),
+    )
+
+    @Test
+    fun `文件不存在时返回 null`() = runTest {
+        assertNull(store().load())
+    }
+
+    @Test
+    fun `完整快照可往返`() = runTest {
+        val store = store()
+        val snapshot = sample()
+        assertTrue(store.save(snapshot) is Outcome.Success)
+        assertEquals(snapshot, store.load())
+    }
+
+    @Test
+    fun `自定义源与参数未被序列化细节丢失`() = runTest {
+        val store = store()
+        store.save(sample())
+        val loaded = store.load()!!
+        assertEquals("https://example.com/q={code}", loaded.source.customSources[0].urlTemplate)
+        assertEquals(48.0, loaded.source.customSources[0].priorScore)
+        assertEquals("3", loaded.strategies.first { it.name == "分批建仓" }.params["档位"])
+    }
+
+    @Test
+    fun `坏文件与版本不符都回退为 null 而不是抛出`() = runTest {
+        val file = File(dir, JsonManageStore.FILE_NAME)
+        file.writeText("{ not json")
+        assertNull(store(file).load())
+        file.writeText("""{"version":2,"pools":[]}""")
+        assertNull(store(file).load())
+    }
+
+    @Test
+    fun `落盘后不留 tmp 文件`() = runTest {
+        val file = File(dir, JsonManageStore.FILE_NAME)
+        store(file).save(sample())
+        assertTrue(file.isFile)
+        assertFalse(File(dir, "${file.name}.tmp").exists())
+    }
+}

@@ -110,4 +110,38 @@ class SourceElectionPolicyTest {
         )
         assertEquals("fast", result.primary?.sourceId)
     }
+
+    @Test
+    fun `钉选源即使分数更低也作为首选并标记 manual`() {
+        val result = policy.elect(
+            ElectionRequest(
+                scores = listOf(
+                    score("tencent", 82.0, Capability.SNAPSHOT),
+                    score("sina", 60.0, Capability.SNAPSHOT),
+                ),
+                required = setOf(Capability.SNAPSHOT),
+                nowMs = now,
+                pinnedId = "sina",
+            ),
+        )
+        assertEquals("sina", result.primary?.sourceId)
+        assertTrue(result.manual)
+        assertEquals(listOf("tencent"), result.fallbacks.map { it.sourceId })
+    }
+
+    @Test
+    fun `钉选未知源时回落自动排序并记录剔除原因`() {
+        val result = policy.elect(
+            ElectionRequest(
+                scores = listOf(score("tencent", 70.0, Capability.SNAPSHOT)),
+                required = setOf(Capability.SNAPSHOT),
+                nowMs = now,
+                pinnedId = "gone",
+            ),
+        )
+        assertEquals("tencent", result.primary?.sourceId)
+        assertTrue(!result.manual)
+        assertTrue(result.excluded.any { it.sourceId == "gone" && it.reason == "pinned source unknown" })
+    }
 }
+

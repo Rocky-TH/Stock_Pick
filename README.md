@@ -4,10 +4,10 @@ A 股选股 Android App：接入行情平台获取准实时数据，用可配置
 
 ## 当前状态
 
-- 阶段：**M2 行情数据块已完成并验证通过**（14 模块；4 个源 + 打分选源 + 失败降级）
-- 代码：`gradle :app:assembleDebug test detekt` 在 JDK 17 + Android SDK 35 环境实跑通过，产物 `app/build/outputs/apk/debug/app-debug.apk`（11.7 MB）
-- 测试：50 条单元测试全绿（8 个测试类）；系统用例 9 条全部通过（`STC-BLD-001`/`002` + `STC-MKT-001`~`007`），报告见 `tests/system/reports/STR-20261125-01-M2R.md`
-- 文档：场景功能描述、开发规范、6 份功能块详细设计、M1/M2 设计文档均已完成，设计文档含实测权重推导
+- 阶段：**M3A 管理功能块已完成并验证通过**（16 模块；数据源/股票池/策略均可在 App 内配置并立即生效）
+- 代码：`gradle :app:assembleDebug test detekt` 在 JDK 17 + Android SDK 35 环境实跑通过，产物 `app/build/outputs/apk/debug/app-debug.apk`（约 12 MB）
+- 测试：97 条单元测试全绿（15 个测试类）；系统用例 17 条全部通过（`STC-BLD-001/002` + `STC-MKT-001`~`007` + `STC-MGT-001`~`008`），报告见 `tests/system/reports/STR-20261127-01-M3A.md`
+- 文档：场景功能描述 v2.3、开发规范、7 份功能块详细设计、M1/M2/M3A 设计文档均已完成
 
 ## 构建前置条件
 
@@ -54,7 +54,7 @@ debug 构建首屏即「行情源自检」页（release 仍走评分榜占位）
 
 ![模拟器自检页](docs/preview-market-debug.png)
 
-## 模块结构（现 14 个）
+## 模块结构（现 16 个）
 
 | 模块 | 类型 | 职责 |
 | --- | --- | --- |
@@ -66,8 +66,10 @@ debug 构建首屏即「行情源自检」页（release 仍走评分榜占位）
 | `:core:ui` | Android lib | 通用 Compose 组件 |
 | `:core:testing` | JVM | 测试夹具（待补） |
 | `:domain:market` | JVM | 行情模型、SPI、健康记账、打分、选源、路由器 |
+| `:domain:manage` | JVM | 数据源/股票池/策略的模型、不变式、默认项与仓储 |
 | `:domain:score` | JVM | 评分用例接口 |
-| `:data:market` | Android lib | 腾讯 / 东财 / 新浪 / 雪球适配器、代码归一、JSON 健康存档 |
+| `:data:market` | Android lib | 腾讯 / 东财 / 新浪 / 雪球 / 自定义模板源适配器、代码归一、JSON 健康存档 |
+| `:data:manage` | JVM | `manage.json` 原子存档（`JsonManageStore`） |
 | `:algo:api` | JVM | 评分算法 SPI |
 | `:engine:factor` | JVM | 因子计算（占位） |
 | `:engine:score` | JVM | 打分引擎（占位） |
@@ -84,6 +86,16 @@ debug 构建首屏即「行情源自检」页（release 仍走评分榜占位）
 - 存档：`filesDir/market/source_health.json`，tmp → `ATOMIC_MOVE`，坏文件降级为空历史。
 - 新增平台：实现 `MarketDataSource`（需鉴权则覆写 `isReady`），在 `app/di/MarketModule.kt` 注册即可，打分与选源逻辑不动。
 
+## 管理功能块速览（M3A）
+
+App 顶层有两个入口：**行情自检/评分榜** 与 **管理中心**（数据源 / 股票池 / 策略三个页签）。
+
+- 数据源：自动打分、手动钉选两种模式；单源开关立即生效；可添加自定义源（`https://…{code}` 模板，首版按腾讯文本协议解析），运行期注册并参加同一套打分。
+- 股票池：内置「A股」「深证交易所上市股票」两个只读范围池；自选池支持新建、改名、改代码、删除；代码自动归一（`600519`/`sh600519`/`600519.SH` 都变 `600519.SH`）。
+- 策略：选股 / 打分 / 买入 / 卖出四类；内置策略可停用、改参、不可删；自建策略可增删改，参数按 `键=值` 保存。
+- 存档：`filesDir/manage/manage.json`（version=1，tmp + `ATOMIC_MOVE`）；坏档按默认启动，写盘失败不改内存态。
+- 接线：改配置后 App 层重建自定义源 → `SourceRouter.setExtraSources()` → `setSelectionOverride(disabled, pinned)`，选源立即重算，无需重启。
+
 ## 文档
 
 | 文档 | 路径 |
@@ -98,10 +110,13 @@ debug 构建首屏即「行情源自检」页（release 仍走评分榜占位）
 | 股票池与筛选 | `docs/系统设计/04-股票池与筛选功能块.md` |
 | UI 与交互 | `docs/系统设计/05-UI与交互设计.md` |
 | 工程与质量 | `docs/系统设计/06-工程骨架与测试非功能设计.md` |
+| 管理功能块（已实现） | `docs/系统设计/07-管理功能块.md` |
 | M1 设计 | `docs/design/DS-20261120-01-M1工程骨架.md` |
 | M2 设计 | `docs/design/DS-20261121-02-M2行情数据块.md` |
+| M3A 设计 | `docs/design/DS-20261127-01-M3A管理功能块.md` |
+| 界面截图 | `docs/preview-market-debug.png`（行情自检）<br>`docs/preview-manage-source.png`（数据源页）<br>`docs/preview-manage-pool.png`（股票池）<br>`docs/preview-manage-strategy.png`（策略）<br>`docs/preview-market-custom.png`（自定义源接管报价） |
 | 系统测试用例库 | `tests/system/cases/INDEX.md` |
-| 系统测试报告 | `tests/system/reports/STR-20261125-01-M2R.md`（M2 修订）<br>`tests/system/reports/STR-20261123-01-M2.md`（M2）<br>`tests/system/reports/STR-20261121-01-M1.md`（M1） |
+| 系统测试报告 | `tests/system/reports/STR-20261127-01-M3A.md`（M3A）<br>`tests/system/reports/STR-20261125-01-M2R.md`（M2 修订）<br>`tests/system/reports/STR-20261123-01-M2.md`（M2）<br>`tests/system/reports/STR-20261121-01-M1.md`（M1） |
 
 ## 下一步
 

@@ -26,7 +26,15 @@ data class ElectionConfig(
 
 data class ExcludedSource(val sourceId: String, val reason: String)
 
-/** 选源结果：首选 + 降级链 + 剔除原因，全部可解释。 */
+/** 一次选源请求：分数、所需能力、时刻，以及管理页可选的钉选源。 */
+data class ElectionRequest(
+    val scores: List<SourceScore>,
+    val required: Set<Capability>,
+    val nowMs: Long,
+    val pinnedId: String? = null,
+)
+
+/** 选源结果：首选 + 降级链 + 剔除原因，全部可解释。`manual` 表示本次由用户钉选决定。 */
 data class ElectionResult(
     val primary: SourceScore?,
     val fallbacks: List<SourceScore>,
@@ -34,6 +42,7 @@ data class ElectionResult(
     val required: Set<Capability>,
     val degradedStart: Boolean,
     val atEpochMs: Long,
+    val manual: Boolean = false,
 ) {
     val chain: List<SourceScore> get() = listOfNotNull(primary) + fallbacks
 }
@@ -50,33 +59,17 @@ data class ElectionResult(
 class SourceElectionPolicy(
     private val config: ElectionConfig = ElectionConfig(),
 ) {
-    fun elect(
-        scores: List<SourceScore>,
-        required: Set<Capability>,
-        nowMs: Long,
-    ): ElectionResult {
+    /** 兼容自动选源的最小入口。 */
+    fun elect(scores: List<SourceScore>, required: Set<Capability>, nowMs: Long): ElectionResult =
+        elect(ElectionRequest(scores, required, nowMs))
+
+    fun elect(request: ElectionRequest): ElectionResult {
         val excluded = mutableListOf<ExcludedSource>()
-        val eligible = scores.filter { score ->
-            val missing = required - score.descriptor.capabilities
-            when {
-                score.state == ScoreState.DISABLED -> {
-                    excluded += ExcludedSource(score.sourceId, "disabled")
-                    false
-                }
-                missing.isNotEmpty() -> {
-                    excluded += ExcludedSource(score.sourceId, "missing capabilities: ${missing.joinToString()}")
-                    false
-                }
-                else -> true
-            }
-        }.sortedWith(ORDER)
-
-        val usable = eligible.filter { it.total >= config.hardFloorScore }
-        val dropped = eligible - usable
-        dropped.forEach { excluded += ExcludedSource(it.sourceId, "score below hard floor: ${it.total}") }
-
-        val primary = usable.firstOrNull()
-        val fallbacks = usable.drop(1)
+        val eligible = filterEligible(request.scores, request.required, excluded)
+        val usable = filterUsable(eligible, excluded)
+        val pin = resolve(request, usable, excluded)
+        val primary = pin ?: usable.firstOrNull()
+        val fallbacks = usable.filterNot { it.sourceId == primary?.sourceId }
             .filter { it.total >= config.minFallbackScore }
             .take(config.maxFallbacks)
 
@@ -84,10 +77,55 @@ class SourceElectionPolicy(
             primary = primary,
             fallbacks = fallbacks,
             excluded = excluded,
-            required = required,
+            required = request.required,
             degradedStart = primary != null && primary.total < config.minSelectableScore,
-            atEpochMs = nowMs,
+            atEpochMs = request.nowMs,
+            manual = pin != null,
         )
+    }
+
+    /** 钉选解析：可用则作为手动首选；不可用记原因并回落自动排序。 */
+    private fun resolve(
+        request: ElectionRequest,
+        usable: List<SourceScore>,
+        excluded: MutableList<ExcludedSource>,
+    ): SourceScore? {
+        val pinnedId = request.pinnedId ?: return null
+        val matched = usable.firstOrNull { it.sourceId == pinnedId }
+        if (matched == null) {
+            val known = request.scores.any { it.sourceId == pinnedId }
+            val reason = if (known) "pinned source not usable" else "pinned source unknown"
+            excluded += ExcludedSource(pinnedId, reason)
+        }
+        return matched
+    }
+
+    private fun filterEligible(
+        scores: List<SourceScore>,
+        required: Set<Capability>,
+        excluded: MutableList<ExcludedSource>,
+    ): List<SourceScore> = scores.filter { score ->
+        val missing = required - score.descriptor.capabilities
+        when {
+            score.state == ScoreState.DISABLED -> {
+                excluded += ExcludedSource(score.sourceId, "disabled")
+                false
+            }
+            missing.isNotEmpty() -> {
+                excluded += ExcludedSource(score.sourceId, "missing capabilities: ${missing.joinToString()}")
+                false
+            }
+            else -> true
+        }
+    }.sortedWith(ORDER)
+
+    private fun filterUsable(
+        eligible: List<SourceScore>,
+        excluded: MutableList<ExcludedSource>,
+    ): List<SourceScore> {
+        val usable = eligible.filter { it.total >= config.hardFloorScore }
+        (eligible - usable).forEach { excluded += ExcludedSource(it.sourceId, "score below hard floor: ${it.total}") }
+        return usable
     }
 
     private companion object {
@@ -96,3 +134,6 @@ class SourceElectionPolicy(
             .thenBy { it.sourceId }
     }
 }
+
+
+

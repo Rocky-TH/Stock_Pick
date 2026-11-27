@@ -1,0 +1,157 @@
+# 管理功能块（数据源 / 股票池 / 策略）系统用例
+# 需求：REQ-20261127-01  设计：docs/design/DS-20261127-01-M3A管理功能块.md
+
+- id: STC-MGT-001
+  title: 数据源停用后立即退出选源并记录原因
+  requirement: REQ-20261127-01
+  scenario: S-02
+  priority: P0
+  preconditions:
+    - 自动打分模式，四个内置源均已注册
+  steps:
+    - 在管理中心关闭「腾讯行情」
+    - 读取 ElectionResult.ranked 与 excluded
+    - 在行情自检页查看当前选源与报价批次
+  expected:
+    - tencent 不在 ranked 中，excluded 里原因文本为 `disabled by user`
+    - 首选切换为其余可用源，行情自检的报价批次来源随之改变
+    - 重新打开开关后 tencent 立即回到排序
+  automated: true
+  last_run: 2026-11-27
+  last_result: 通过
+  evidence: domain/market/src/test/.../SourceRouterTest.kt#禁用源被剔除
+
+- id: STC-MGT-002
+  title: 手动钉选让低分源成为首选且标记 manual
+  requirement: REQ-20261127-01
+  scenario: S-02
+  priority: P0
+  preconditions:
+    - 自动模式下 tencent 分数明显高于 sina
+  steps:
+    - 切换为「手动指定」并钉选 sina
+    - 读取 ElectionResult.primary / manual
+    - 行情自检页确认报价批次来自 sina
+  expected:
+    - 首选为 sina，manual=true，即使其总分低于 tencent
+    - 行情自检显示「报价批次：sina」并取回三只标的报价
+    - 钉选已停用源或未知 id 时回落自动排序，并在 excluded 记录 `pinned source not usable` / `pinned source unknown`
+  automated: true
+  last_run: 2026-11-27
+  last_result: 通过
+  evidence: docs/preview-manage-source.png、docs/preview-market-debug.png
+
+- id: STC-MGT-003
+  title: 新增自定义数据源并在自动打分中参与选源
+  requirement: REQ-20261127-01
+  scenario: S-02
+  priority: P0
+  preconditions:
+    - 管理中心数据源页可见「添加数据源」表单
+  steps:
+    - 填写显示名称、URL 模板 `https://qt.gtimg.cn/q={code}`、先验分 50，提交
+    - 关闭腾讯、东方财富、新浪三个内置源
+    - 在行情自检页查看当前选源与报价批次
+  expected:
+    - 列表出现自定义源（ID 形如 `custom-xxxxxxxx`，先验分保留）
+    - 三源停用后自定义源成为首选，报价批次来源为自定义源 ID，能取回三只标的
+    - URL 不含 `{code}` 或非 https 时提交被拒绝并给出原因
+  automated: false
+  last_run: 2026-11-27
+  last_result: 通过
+  evidence: docs/preview-manage-source-list.png、（停用三源后的）行情自检截图
+
+- id: STC-MGT-004
+  title: 新建自选股票池并校验代码归一与持久化
+  requirement: REQ-20261127-01
+  scenario: S-08
+  priority: P0
+  preconditions:
+    - 内置「A股」「深证交易所上市股票」两个池存在
+  steps:
+    - 新建池，名称 MyPool，代码 `600519,000001,300750`
+    - 结束进程后重新启动 App，进入股票池页
+    - 用非法代码（如 `ABCDEF`）再建池
+  expected:
+    - 列表显示 MyPool「共 3 只」，代码归一为 `600519.SH`、`000001.SZ`、`300750.SZ`
+    - 重启后池仍在（`files/pools` 落盘成功）
+    - 非法代码被拒绝，提示校验错误，不产生新池
+  automated: true
+  last_run: 2026-11-27
+  last_result: 通过
+  evidence: docs/preview-manage-pool.png
+
+- id: STC-MGT-005
+  title: 内置池只读、自选池可改名改代码删除
+  requirement: REQ-20261127-01
+  scenario: S-08
+  priority: P1
+  preconditions:
+    - 已存在一个自选池
+  steps:
+    - 尝试删除 / 改名「A股」与「深证交易所上市股票」
+    - 对自选池执行改名、编辑代码、删除
+  expected:
+    - 两个内置池只显示「范围池：由交易所上市范围决定」，不出现改名/删除入口；领域层同样拒绝（`InvalidConfig`）
+    - 自选池三个操作均生效，改名与代码变更重启后保持
+  automated: true
+  last_run: 2026-11-27
+  last_result: 通过
+  evidence: domain/manage/src/test/.../ManageRepositoryPoolTest.kt
+
+- id: STC-MGT-006
+  title: 策略四类分组、内置可停用改参不可删
+  requirement: REQ-20261127-01
+  scenario: S-05
+  priority: P0
+  preconditions:
+    - 首次启动，内置四个策略由默认项补齐
+  steps:
+    - 关闭「均线突破」后结束进程重启
+    - 编辑「止损止盈」参数为 止损=-5%、止盈=+30%
+    - 对内置策略尝试删除
+  expected:
+    - 四类分组各至少一条，计数显示「启用/总数」
+    - 重启后「均线突破」仍为停用（`merge()` 不覆盖用户配置）
+    - 内置策略无删除入口，领域层拒绝删除；参数修改持久化
+  automated: true
+  last_run: 2026-11-27
+  last_result: 通过
+  evidence: domain/manage/src/test/.../ManageDefaultsMergeTest.kt、docs/preview-manage-strategy.png
+
+- id: STC-MGT-007
+  title: 新增自建卖出策略并持久化
+  requirement: REQ-20261127-01
+  scenario: S-06
+  priority: P1
+  preconditions:
+    - 策略页已滚动到「卖出策略」分组
+  steps:
+    - 点击「+ 新增卖出策略」，名称 MySell，参数两行 `stop=-6`、`take=10`，保存
+    - 结束进程重启，进入策略页
+  expected:
+    - 卖出策略计数变为 2/2，MySell 行显示参数与启用开关，并带删除入口
+    - 同类同名再建被拒绝；重启后 MySell 仍在
+  automated: false
+  last_run: 2026-11-27
+  last_result: 通过
+  evidence: docs/preview-manage-strategy.png
+
+- id: STC-MGT-008
+  title: 配置文件损坏或写盘失败时不影响启动与内存态
+  requirement: REQ-20261127-01
+  scenario: S-14
+  priority: P1
+  preconditions:
+    - `files/manage/manage.json` 可被人为改坏
+  steps:
+    - 写入非法 JSON 或 `version=2`，启动 App
+    - 用可控失败的 store 触发一次保存（单测覆盖）
+  expected:
+    - 坏档等价于「从未保存」，App 以默认配置正常启动，不崩溃
+    - 保存失败返回 `StorageFailure`，内存中的配置保持修改前的值，界面不出现假成功
+    - 成功保存后目录内不残留 `.tmp` 文件
+  automated: true
+  last_run: 2026-11-27
+  last_result: 通过
+  evidence: data/manage/src/test/.../JsonManageStoreTest.kt、domain/manage/src/test/.../ManageRepositorySourceTest.kt

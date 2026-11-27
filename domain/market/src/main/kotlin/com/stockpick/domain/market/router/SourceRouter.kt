@@ -15,6 +15,7 @@ import com.stockpick.domain.market.repository.SourceChangeEvent
 import com.stockpick.domain.market.scoring.HealthRecorder
 import com.stockpick.domain.market.scoring.SourceScorer
 import com.stockpick.domain.market.selection.ElectionConfig
+import com.stockpick.domain.market.selection.ElectionRequest
 import com.stockpick.domain.market.selection.ElectionResult
 import com.stockpick.domain.market.selection.ExcludedSource
 import com.stockpick.domain.market.selection.SourceElectionPolicy
@@ -70,6 +71,9 @@ class SourceRouter(
     private var lastRescoreAt = 0L
     private var lastPersistAt = 0L
     private var lastElection: ElectionResult? = null
+    private var extraSources: List<MarketDataSource> = emptyList()
+    private var disabledIds: Set<String> = emptySet()
+    private var pinnedId: String? = null
     private val events = MutableSharedFlow<SourceChangeEvent>(extraBufferCapacity = EVENT_BUFFER)
 
     @Volatile
@@ -110,10 +114,34 @@ class SourceRouter(
     /** 强制落盘（应用退到后台时调用）。 */
     suspend fun flush(): Outcome<Unit> = mutex.withLock { persistLocked() }
 
+    /** 设置管理页的"禁用源 + 钉选源"，立即生效并重算（手动模式失败时仍按链降级）。 */
+    suspend fun setSelectionOverride(
+        disabledSourceIds: Set<String>,
+        pinnedSourceId: String?,
+    ): Outcome<ElectionResult> = mutex.withLock {
+        disabledIds = disabledSourceIds
+        pinnedId = pinnedSourceId?.takeIf { it.isNotBlank() }
+        reelectLocked()
+    }
+
+    /** 注册运行期新增的自定义源（用户添加的数据源），下一轮选源即参与打分。 */
+    suspend fun setExtraSources(sources: List<MarketDataSource>): Outcome<ElectionResult> = mutex.withLock {
+        extraSources = sources
+        sources.forEach { health.putIfAbsent(it.descriptor.id, SourceHealth(it.descriptor.id)) }
+        reelectLocked()
+    }
+
+    private suspend fun reelectLocked(): Outcome<ElectionResult> {
+        if (chain.isEmpty()) return bootstrapLocked()
+        rescoreLocked(deps.clock())
+        val election = lastElection ?: return bootstrapLocked()
+        return Outcome.Success(election)
+    }
+
     private suspend fun bootstrapLocked(): Outcome<ElectionResult> {
         val now = deps.clock()
         val loaded = runCatching { deps.store.load() }.getOrDefault(emptyList())
-        deps.sources.forEach { source ->
+        (deps.sources + extraSources).forEach { source ->
             val id = source.descriptor.id
             health[id] = loaded.firstOrNull { it.sourceId == id } ?: SourceHealth(sourceId = id)
         }
@@ -205,14 +233,18 @@ class SourceRouter(
     }
 
     private fun electLocked(now: Long): ElectionResult {
-        val ready = deps.sources.filter { it.isReady }
+        val all = deps.sources + extraSources
+        val disabled = all.filter { it.descriptor.id in disabledIds }
+            .map { ExcludedSource(it.descriptor.id, "disabled by user") }
+        val ready = all.filter { it.isReady && it.descriptor.id !in disabledIds }
         val scores = ready.map { source ->
-            deps.scorer.score(source.descriptor, health.getValue(source.descriptor.id))
+            deps.scorer.score(source.descriptor, health[source.descriptor.id] ?: SourceHealth(source.descriptor.id))
         }
-        val base = policy.elect(scores, config.requiredCapabilities, now)
-        val notReady = deps.sources.filterNot { it.isReady }
+        val base = policy.elect(ElectionRequest(scores, config.requiredCapabilities, now, pinnedId))
+        val notReady = all.filter { !it.isReady && it.descriptor.id !in disabledIds }
             .map { ExcludedSource(it.descriptor.id, "credentials not configured") }
-        val election = if (notReady.isEmpty()) base else base.copy(excluded = base.excluded + notReady)
+        val extraExcluded = disabled + notReady
+        val election = if (extraExcluded.isEmpty()) base else base.copy(excluded = base.excluded + extraExcluded)
         chain = election.chain.mapNotNull { score -> ready.firstOrNull { it.descriptor.id == score.sourceId } }
         currentId = election.primary?.sourceId
         lastElection = election
@@ -242,3 +274,5 @@ class SourceRouter(
         const val EVENT_BUFFER = 32
     }
 }
+
+
