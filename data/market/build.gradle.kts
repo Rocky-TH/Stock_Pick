@@ -8,6 +8,7 @@ dependencies {
     implementation(project(":core:common"))
     implementation(project(":core:model"))
     implementation(project(":domain:market"))
+    implementation(project(":domain:strategy"))
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
 
@@ -19,3 +20,4 @@ dependencies {
 tasks.test {
     useJUnitPlatform()
 }
+

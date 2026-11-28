@@ -26,6 +26,7 @@ include(
     ":core:testing",
     ":domain:market",
     ":domain:manage",
+    ":domain:strategy",
     ":domain:score",
     ":algo:api",
     ":engine:factor",
@@ -34,4 +35,5 @@ include(
     ":data:manage",
     ":feature:score",
 )
+
 

@@ -1,0 +1,102 @@
+# 策略执行块（日线取数 / 规则判定 / 运行器 / 界面）系统用例
+# 需求：REQ-20261129-01  设计：docs/design/DS-20261129-01-M4策略执行块.md
+
+- id: STC-STR-001
+  title: 股票池选股跑通并按得分排序出结果
+  requirement: REQ-20261129-01
+  scenario: S-07
+  priority: P0
+  preconditions:
+    - 内置池 A股 成分已缓存（5565 只）
+    - 四条策略均启用，默认参数
+  steps:
+    - 选股页选「A股」，数量 100，点「运行策略」
+    - 等待完成后读摘要与结果表
+  expected:
+    - 摘要显示「入选 N / 100 只」、用时、失败数
+    - 结果表按得分降序，同分按代码升序
+    - 首行显示名称/代码、现价、涨跌、得分、信号
+    - 失败数 > 0 时展示首条失败原因（例：数据：日线不足 47/62）
+  automated: false
+  last_run: 2026-11-29
+  last_result: 通过
+  evidence: docs/preview-pick-list.png
+
+- id: STC-STR-002
+  title: 日线不足的次新股只计失败不中断整批
+  requirement: REQ-20261129-01
+  scenario: S-07
+  priority: P1
+  preconditions:
+    - 池内含历史不足 62 个交易日的标的
+  steps:
+    - 对 A股 前 100 只运行策略
+    - 查看失败数与失败原因
+  expected:
+    - 有效标的仍正常出分排序，整批不中断、不崩溃
+    - 失败原因文案为「数据：日线不足：N/62」
+  automated: true
+  last_run: 2026-11-29
+  last_result: 通过
+  evidence: domain/strategy/src/test/.../StrategyEngineTest.kt#日线不足返回DataUnavailable
+
+- id: STC-STR-003
+  title: 规则命中判定（均线突破 / 回踩买点 / 止损止盈）
+  requirement: REQ-20261129-01
+  scenario: S-05、S-06
+  priority: P0
+  preconditions:
+    - 构造收盘序列：突破、平盘、回踩、亏损、盈利五种形态
+  steps:
+    - 分别用默认规则 evaluate 五次
+  expected:
+    - 突破形态 passed=true 且信号含 PICK
+    - 平盘形态 passed=false
+    - 回踩形态信号含 BUY
+    - 亏损形态含 SELL_STOP，盈利形态含 SELL_TAKE
+    - 关闭选股后不过滤（passed 恒 true）
+  automated: true
+  last_run: 2026-11-29
+  last_result: 通过
+  evidence: domain/strategy/src/test/.../StrategyEngineTest.kt#均线突破/回踩/止损止盈
+
+- id: STC-STR-004
+  title: 腾讯日线解析与缓存 TTL 生效
+  requirement: REQ-20261129-01
+  scenario: S-07、S-11
+  priority: P0
+  preconditions:
+    - 离线样本：腾讯 qfqday 报文 + 东财 klines 报文
+  steps:
+    - KlineParser 分别解析两源报文，读名称与首末根
+    - KlineCache 写入后按 TTL 内/外读取，再塞入坏缓存读取
+  expected:
+    - 两源都得到正确开收高低量与名称
+    - TTL 内命中、TTL 外返回 null
+    - 坏缓存按无缓存处理，不抛异常
+  automated: true
+  last_run: 2026-11-29
+  last_result: 通过
+  evidence: data/market/src/test/.../KlineParserTest.kt、KlineCacheTest
+
+- id: STC-STR-005
+  title: 自选行情实时刷新并点开日 K 线详情
+  requirement: REQ-20261129-01
+  scenario: S-09、S-02
+  priority: P0
+  preconditions:
+    - MyPool 含 600519.SH/000001.SZ/300750.SZ
+    - 模拟器网络正常（wlan0 已连 AndroidWifi）
+  steps:
+    - 打开 App 行情页，等待首刷
+    - 点第一行打开详情
+  expected:
+    - 顶部指数条显示上证/深成/创业板实时点位与涨跌幅
+    - 自选行情 3 行真实报价，按涨跌幅排序，涨红跌绿
+    - 详情弹窗渲染 90 根日线蜡烛 + MA5/MA20，并显示最新价与涨跌幅
+    - 停留 15s 后数据自动刷新
+  automated: false
+  last_run: 2026-11-29
+  last_result: 通过
+  evidence: docs/preview-home-quote.png、docs/preview-quote-detail.png
+

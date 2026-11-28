@@ -8,7 +8,12 @@ import com.stockpick.data.market.adapter.tencent.TencentSource
 import com.stockpick.data.market.adapter.xueqiu.XueqiuSource
 import com.stockpick.app.manage.XueqiuCookieStore
 import com.stockpick.data.market.store.JsonSourceHealthStore
+import com.stockpick.data.market.kline.CachingKlineSource
+import com.stockpick.data.market.kline.EastmoneyKlineSource
+import com.stockpick.data.market.kline.KlineCache
+import com.stockpick.data.market.kline.TencentKlineSource
 import com.stockpick.data.market.universe.EastmoneyUniverse
+import com.stockpick.domain.strategy.spi.KlineSource
 import com.stockpick.domain.market.router.RouterDependencies
 import com.stockpick.domain.market.router.SourceRouter
 import com.stockpick.domain.market.scoring.HealthRecorder
@@ -69,6 +74,20 @@ object MarketModule {
         transport = transport,
         file = File(File(context.filesDir, "market"), EastmoneyUniverse.CACHE_FILE),
     )
+
+    /** 历史日线：腾讯优先、东财兜底，6 小时缓存，专用宽松超时通道。 */
+    @Provides
+    @Singleton
+    fun klineSource(
+        @ApplicationContext context: Context,
+    ): KlineSource {
+        val transport = OkHttpQuoteTransport.createForHistory()
+        return CachingKlineSource(
+            primary = TencentKlineSource(transport),
+            fallback = EastmoneyKlineSource(transport),
+            cache = KlineCache(File(File(context.filesDir, "market"), CachingKlineSource.CACHE_FILE)),
+        )
+    }
 
     /** 雪球 Cookie 的读写入口，管理页与源适配器共用同一个文件。 */
     @Provides

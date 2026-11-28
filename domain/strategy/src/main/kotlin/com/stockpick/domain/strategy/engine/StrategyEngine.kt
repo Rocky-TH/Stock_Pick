@@ -1,0 +1,55 @@
+package com.stockpick.domain.strategy.engine
+
+import com.stockpick.core.common.AppError
+import com.stockpick.core.common.Outcome
+import com.stockpick.domain.strategy.model.KlineSeries
+import com.stockpick.domain.strategy.model.SignalTag
+import com.stockpick.domain.strategy.model.StrategyResult
+import com.stockpick.domain.strategy.model.StrategyRules
+
+/**
+ * 策略引擎：把一只股票的日线 + 用户规则，算成一条可排序的结论。
+ *
+ * 不做网络、不做持久化、不碰 UI，纯粹可单测。
+ */
+object StrategyEngine {
+    /** 60 日指标 + 当日涨跌至少需要 62 根；再叠加用户周期。 */
+    private const val MIN_BARS = 62
+    private const val PERCENT = 100.0
+
+    fun evaluate(series: KlineSeries, rules: StrategyRules = StrategyRules()): Outcome<StrategyResult> {
+        val bars = series.bars
+        val need = maxOf(MIN_BARS, rules.pick.period + 2)
+        if (bars.size < need) {
+            return Outcome.Failure(
+                AppError.DataUnavailable(series.code, "日线不足：${bars.size}/$need"),
+            )
+        }
+        val close = bars.last().close
+        val metrics = FactorCalculator.metrics(bars)
+        val score = FactorCalculator.score(metrics, rules.score)
+        val signals = buildList {
+            if (RuleEvaluator.pickPassed(metrics, close, rules.pick)) add(SignalTag.PICK)
+            if (RuleEvaluator.buyHit(metrics, close, rules.buy)) add(SignalTag.BUY)
+            addAll(RuleEvaluator.sellHits(bars, rules.sell))
+        }
+        val passed = if (rules.pick.enabled) SignalTag.PICK in signals else true
+        return Outcome.Success(
+            StrategyResult(
+                code = series.code,
+                name = series.name ?: series.code,
+                last = close,
+                changePct = Indicators.changeRatio(close, bars[bars.size - 2].close) * PERCENT,
+                score = score,
+                passed = passed,
+                signals = signals,
+                metrics = metrics,
+                bars = bars.takeLast(StrategyResult.CHART_BARS),
+            ),
+        )
+    }
+
+    /** 高分在前；同分按代码稳定排序，便于对比两次运行。 */
+    fun rank(results: List<StrategyResult>): List<StrategyResult> =
+        results.sortedWith(compareByDescending<StrategyResult> { it.score }.thenBy { it.code })
+}

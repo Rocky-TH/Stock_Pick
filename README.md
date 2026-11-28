@@ -4,10 +4,10 @@ A 股选股 Android App：接入行情平台获取准实时数据，用可配置
 
 ## 当前状态
 
-- 阶段：**M3B 管理配置增强已完成并验证通过**（16 模块；数据源支持 JSON 协议、内置池接真实成分、雪球凭证可录入）
-- 代码：`gradle :app:assembleDebug test detekt` 在 JDK 17 + Android SDK 35 环境实跑通过，产物 `app/build/outputs/apk/debug/app-debug.apk`（约 12 MB）
-- 测试：108 条单元测试全绿（17 个测试类）；系统用例 21 条全部通过（`STC-BLD-001/002` + `STC-MKT-001`~`007` + `STC-MGT-001`~`012`），报告见 `tests/system/reports/STR-20261127-02-M3B.md`
-- 文档：场景功能描述 v2.4、开发规范、7 份功能块详细设计、M1/M2/M3A/M3B 设计文档均已完成
+- 阶段：**M4 策略执行块已完成并验证通过**（17 模块；策略从配置走向真正跑出选股结果，界面改为同花顺式：指数条 + 自选行情 + K 线 + 选股结果页）
+- 代码：`gradle :app:assembleDebug test detekt` 在 JDK 17 + Android SDK 35 环境实跑通过，产物 `app/build/outputs/apk/debug/app-debug.apk`
+- 测试：123 条单元测试全绿（20 个测试类）；系统用例 26 条全部通过（`STC-BLD-001/002` + `STC-MKT-001`~`007` + `STC-MGT-001`~`012` + `STC-STR-001`~`005`），报告见 `tests/system/reports/STR-20261129-01-M4.md`
+- 文档：场景功能描述 v2.5、开发规范、8 份功能块详细设计、M1/M2/M3A/M3B/M4 设计文档均已完成
 
 ## 构建前置条件
 
@@ -50,11 +50,17 @@ gradle clean :app:assembleDebug test detekt
 & "D:\Program\android-sdk\platform-tools\adb.exe" shell am start -n com.stockpick.app/.MainActivity
 ```
 
-debug 构建首屏即「行情源自检」页（release 仍走评分榜占位）：一次 bootstrap + 每 15s 自动报价（可关）+ 立即重算，把选源结果、各源样本/成功率/p95、四项分项得分、报价与切换事件全部摊在屏幕上，便于核对权重是否按预期起作用。
+debug 构建底部有四个页签：**行情 / 选股 / 自检 / 我的**（release 为三个，少了自检）。
 
-![模拟器自检页](docs/preview-market-debug.png)
+- 行情：自选行情（MyPool 为空时用 10 只默认自选），15s 刷新、涨红跌绿、点开看 90 根日 K 线 + MA5/MA20。
+- 选股：选池 → 选数量（50/100/200）→ 运行策略 → 入选数/用时/失败数 + 结果表（得分排序）→ 点行看详情。
+- 自检（仅 debug）：一次 bootstrap + 每 15s 自动报价（可关）+ 立即重算，把选源结果、各源样本/成功率/p95、四项分项得分、报价与切换事件全部摊在屏幕上。
 
-## 模块结构（现 16 个）
+![自选行情](docs/preview-home-quote.png)
+
+![选股结果](docs/preview-pick-list.png)
+
+## 模块结构（现 17 个）
 
 | 模块 | 类型 | 职责 |
 | --- | --- | --- |
@@ -67,6 +73,7 @@ debug 构建首屏即「行情源自检」页（release 仍走评分榜占位）
 | `:core:testing` | JVM | 测试夹具（待补） |
 | `:domain:market` | JVM | 行情模型、SPI、健康记账、打分、选源、路由器 |
 | `:domain:manage` | JVM | 数据源/股票池/策略的模型、不变式、默认项与仓储 |
+| `:domain:strategy` | JVM | 策略模型、日线 SPI、指标/因子/规则判定引擎（M4 新增，无 Android 依赖） |
 | `:domain:score` | JVM | 评分用例接口 |
 | `:data:market` | Android lib | 腾讯 / 东财 / 新浪 / 雪球 / 自定义模板源适配器、代码归一、JSON 健康存档 |
 | `:data:manage` | JVM | `manage.json` 原子存档（`JsonManageStore`） |
@@ -96,6 +103,19 @@ App 顶层有两个入口：**行情自检/评分榜** 与 **管理中心**（�
 - 存档：`filesDir/manage/manage.json`（version=1，tmp + `ATOMIC_MOVE`）；坏档按默认启动，写盘失败不改内存态。
 - 接线：改配置后 App 层重建自定义源 → `SourceRouter.setExtraSources()` → `setSelectionOverride(disabled, pinned)`，选源立即重算，无需重启。
 
+## 策略执行块速览（M4）
+
+把「股票池 + 策略参数」真正跑成结果：
+
+- 引擎：`:domain:strategy` 纯 Kotlin。选股=均线突破（close > ma20×1.03 且 ma5 > ma20）、买入=回踩（close ≤ ma5×0.97 且仍在 ma20 上方）、卖出=以 20 日前收盘模拟成本触发止损 8% / 止盈 15%；打分=趋势 35 / 动量 25 / 量能 20 / 位置 20，各自归一后加权。
+- 日线：`CachingKlineSource(腾讯 → 东财 兜底 → 旧缓存)`，90 根前复权日线，`files/market/kline.json` 缓存 6 小时，失败重试 1 次；两源列序不同，用 `KlineColumns` 抽象统一解析。
+- 运行器：`Semaphore(6)` 并发，单只失败只计数不中断，`RunReport` 带入选数、耗时、失败数与首条失败原因；`limit` 钳在 10..200。
+- 实测（A股前 100 只，默认规则）：入选 8、用时 10.8s、失败 4（新股日线不足 47/62）；榜首盛合晶微 +20.00%、得分 88，信号「均线突破·触发止盈」；MyPool 3 只第二次运行 0.5s（缓存命中）。
+
+![个股详情（K 线 + 指标）](docs/preview-pick-detail.png)
+
+![自选行情 K 线详情](docs/preview-quote-detail.png)
+
 ## 文档
 
 | 文档 | 路径 |
@@ -111,17 +131,23 @@ App 顶层有两个入口：**行情自检/评分榜** 与 **管理中心**（�
 | UI 与交互 | `docs/系统设计/05-UI与交互设计.md` |
 | 工程与质量 | `docs/系统设计/06-工程骨架与测试非功能设计.md` |
 | 管理功能块（已实现） | `docs/系统设计/07-管理功能块.md` |
+| 策略执行块（已实现） | `docs/系统设计/08-策略执行块.md` |
 | M1 设计 | `docs/design/DS-20261120-01-M1工程骨架.md` |
 | M2 设计 | `docs/design/DS-20261121-02-M2行情数据块.md` |
 | M3A 设计 | `docs/design/DS-20261127-01-M3A管理功能块.md` |
 | M3B 设计 | `docs/design/DS-20261127-02-M3B管理配置增强.md` |
-| 界面截图 | `docs/preview-market-debug.png`（行情自检）<br>`docs/preview-manage-source.png`（数据源页）<br>`docs/preview-manage-pool.png`（股票池）<br>`docs/preview-manage-strategy.png`（策略）<br>`docs/preview-market-custom.png`（自定义源接管报价）<br>`docs/preview-manage-source-json.png`（JSON 协议源）<br>`docs/preview-manage-cookie.png`（雪球凭证）<br>`docs/preview-manage-confirm.png`（删除确认） |
+| M4 设计 | `docs/design/DS-20261129-01-M4策略执行块.md` |
+| 界面截图 | `docs/preview-home-quote.png`（自选行情）<br>`docs/preview-quote-detail.png`（行情 K 线详情）<br>`docs/preview-pick-list.png`（选股结果）<br>`docs/preview-pick-detail.png`（个股详情）<br>`docs/preview-pick-only.png`（只看入选）<br>`docs/preview-market-debug.png`（行情自检）<br>`docs/preview-manage-source.png`（数据源页）<br>`docs/preview-manage-pool.png`（股票池）<br>`docs/preview-manage-strategy.png`（策略）<br>`docs/preview-market-custom.png`（自定义源接管报价）<br>`docs/preview-manage-source-json.png`（JSON 协议源）<br>`docs/preview-manage-cookie.png`（雪球凭证）<br>`docs/preview-manage-confirm.png`（删除确认） |
 | 系统测试用例库 | `tests/system/cases/INDEX.md` |
-| 系统测试报告 | `tests/system/reports/STR-20261127-02-M3B.md`（M3B）<br>`tests/system/reports/STR-20261127-01-M3A.md`（M3A）<br>`tests/system/reports/STR-20261125-01-M2R.md`（M2 修订）<br>`tests/system/reports/STR-20261123-01-M2.md`（M2）<br>`tests/system/reports/STR-20261121-01-M1.md`（M1） |
+| 系统测试报告 | `tests/system/reports/STR-20261129-01-M4.md`（M4）<br>`tests/system/reports/STR-20261127-02-M3B.md`（M3B）<br>`tests/system/reports/STR-20261127-01-M3A.md`（M3A）<br>`tests/system/reports/STR-20261125-01-M2R.md`（M2 修订）<br>`tests/system/reports/STR-20261123-01-M2.md`（M2）<br>`tests/system/reports/STR-20261121-01-M1.md`（M1） |
 
 ## 下一步
 
-下一步进入策略执行块：接历史 K 线数据源（日线/分钟线），让股票池真实成分 + 策略参数真正跑出选股结果；行情块还需补：雪球 Cookie 真机联调、跨网络再采一轮延迟样本、WebSocket 推送。
+1. **策略可解释性**：把个股四因子权重开放到管理页「打分策略」，并与数据源质量权重在 UI 上显式区分。
+2. **真实持仓**：卖出规则接入手工持仓（成本价/持仓日），当前用 `holdingDays` 前收盘模拟。
+3. **跑全池与定时**：全 A 5565 只分批跑 + 盘后定时执行，结果落盘做历史对比。
+4. **行情块补强**：雪球 Cookie 真机联调、跨网络延迟样本、WebSocket 推送、分时图。
+5. **管理页同花顺化**：管理中心三页签目前仍是 Material 观感。
 
 
 

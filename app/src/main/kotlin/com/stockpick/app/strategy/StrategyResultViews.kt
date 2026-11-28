@@ -1,0 +1,167 @@
+package com.stockpick.app.strategy
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.stockpick.core.designsystem.StockColors
+import com.stockpick.core.designsystem.priceColor
+import com.stockpick.domain.strategy.model.StrategyResult
+import java.util.Locale
+
+private const val ROW_HEIGHT = 58
+private const val HEADER_FONT = 11
+private const val PRICE_FONT = 14
+private const val SIGNAL_FONT = 10
+private const val SIGNAL_LINES = 2
+private const val LABEL_WIDTH = 120
+private const val PERCENT = 100.0
+private const val W_NAME = 1.5f
+private const val W_PRICE = 0.9f
+private const val W_SCORE = 0.7f
+private const val W_SIGNAL = 1.2f
+
+/** 单元格样式：权重 + 字号，避免每个格子都传两遍数字。 */
+private class CellStyle(val weight: Float, val fontSize: Int)
+
+private val NAME_STYLE = CellStyle(W_NAME, ROW_FONT)
+private val PRICE_STYLE = CellStyle(W_PRICE, PRICE_FONT)
+private val CHANGE_STYLE = CellStyle(W_PRICE, CHIP_FONT)
+private val SCORE_STYLE = CellStyle(W_SCORE, PRICE_FONT)
+private val SIGNAL_STYLE = CellStyle(W_SIGNAL, SIGNAL_FONT)
+private val HEADER_NAME = CellStyle(W_NAME, HEADER_FONT)
+private val HEADER_CELL = CellStyle(W_PRICE, HEADER_FONT)
+
+@Composable
+internal fun StrategyHeaderRow() {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(StockColors.Card)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        HeaderCell("名称/代码", HEADER_NAME)
+        HeaderCell("现价", HEADER_CELL)
+        HeaderCell("涨跌", HEADER_CELL)
+        HeaderCell("得分", CellStyle(W_SCORE, HEADER_FONT))
+        HeaderCell("信号", CellStyle(W_SIGNAL, HEADER_FONT))
+    }
+}
+
+@Composable
+private fun RowScope.HeaderCell(text: String, style: CellStyle) {
+    Text(
+        text = text,
+        color = StockColors.SubText,
+        fontSize = style.fontSize.sp,
+        modifier = Modifier.weight(style.weight),
+    )
+}
+
+@Composable
+internal fun StrategyResultList(state: StrategyUiState) {
+    val results = state.visibleResults
+    LazyColumn(modifier = Modifier.fillMaxWidth().background(StockColors.Card)) {
+        if (results.isEmpty() && !state.running) {
+            item { EmptyHint(state.report == null) }
+        }
+        items(results, key = { it.code }) { result ->
+            ResultRow(result, onClick = { state.openDetail(result) })
+        }
+    }
+}
+
+@Composable
+private fun EmptyHint(firstRun: Boolean) {
+    Text(
+        text = if (firstRun) "选好股票池与数量，点「运行策略」开始分析" else "没有符合条件的结果",
+        color = StockColors.SubText,
+        fontSize = ROW_FONT.sp,
+        modifier = Modifier.padding(16.dp),
+    )
+}
+
+@Composable
+private fun ResultRow(result: StrategyResult, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(ROW_HEIGHT.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        NameCell(result)
+        CellText(money(result.last), priceColor(result.changePct), PRICE_STYLE)
+        CellText(pctText(result.changePct), priceColor(result.changePct), CHANGE_STYLE)
+        CellText(String.format(Locale.CHINA, "%.0f", result.score), StockColors.Text, SCORE_STYLE)
+        SignalText(result)
+    }
+    HorizontalDivider(
+        color = StockColors.Divider,
+        thickness = THIN_DIVIDER.dp,
+        modifier = Modifier.padding(start = 12.dp),
+    )
+}
+
+@Composable
+private fun RowScope.NameCell(result: StrategyResult) {
+    Column(modifier = Modifier.weight(NAME_STYLE.weight)) {
+        Text(result.name, color = StockColors.Text, fontSize = NAME_STYLE.fontSize.sp, maxLines = 1)
+        Text(result.code, color = StockColors.SubText, fontSize = HEADER_FONT.sp)
+    }
+}
+
+@Composable
+private fun RowScope.CellText(text: String, color: Color, style: CellStyle) {
+    Text(
+        text = text,
+        color = color,
+        fontSize = style.fontSize.sp,
+        fontFamily = FontFamily.Monospace,
+        modifier = Modifier.weight(style.weight),
+    )
+}
+
+@Composable
+private fun RowScope.SignalText(result: StrategyResult) {
+    Text(
+        text = result.signals.joinToString("·") { it.label }.ifBlank { if (result.passed) "入选" else "—" },
+        color = if (result.signals.isEmpty()) StockColors.SubText else StockColors.Accent,
+        fontSize = SIGNAL_STYLE.fontSize.sp,
+        maxLines = SIGNAL_LINES,
+        modifier = Modifier.weight(SIGNAL_STYLE.weight),
+    )
+}
+
+
+/** 两位小数价格。 */
+internal fun money(value: Double): String = String.format(Locale.CHINA, "%.2f", value)
+
+/** 值本身已是百分数（如 -1.77 表示 -1.77%）。 */
+internal fun pctText(percent: Double): String = String.format(Locale.CHINA, "%+.2f%%", percent)
+
+/** 比值（如 0.357 表示 +35.7%）。 */
+internal fun ratioText(ratio: Double): String = String.format(Locale.CHINA, "%+.2f%%", ratio * PERCENT)
+
+internal fun maText(ma5: Double, ma20: Double, ma60: Double): String =
+    "${money(ma5)} / ${money(ma20)} / ${money(ma60)}"

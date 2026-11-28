@@ -69,5 +69,22 @@ class OkHttpQuoteTransport(
 
         /** 给上层装配用的工厂：上层不必直接依赖 okhttp 类型。 */
         fun createDefault(): OkHttpQuoteTransport = OkHttpQuoteTransport(defaultClient())
+
+        /**
+         * 历史 K 线用的宽松时间预算：单只 90 根日线报文更大、服务端更慢，
+         * 仍用 3s 会被误判成"源挂了"（实测 push2his 首包经常 3s+）。
+         */
+        fun createForHistory(): OkHttpQuoteTransport = OkHttpQuoteTransport(
+            OkHttpClient.Builder()
+                .connectTimeout(HISTORY_CONNECT_SECONDS, TimeUnit.SECONDS)
+                .readTimeout(HISTORY_READ_SECONDS, TimeUnit.SECONDS)
+                .callTimeout(HISTORY_CALL_SECONDS, TimeUnit.SECONDS)
+                .retryOnConnectionFailure(true)
+                .build(),
+        )
+
+        private const val HISTORY_CONNECT_SECONDS = 3L
+        private const val HISTORY_READ_SECONDS = 8L
+        private const val HISTORY_CALL_SECONDS = 10L
     }
 }
