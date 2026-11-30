@@ -5,16 +5,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -32,7 +30,9 @@ import com.stockpick.core.designsystem.StockColors
 internal const val LIMIT_SMALL = 50
 internal const val LIMIT_MID = 100
 internal const val LIMIT_LARGE = 200
-internal val LIMIT_OPTIONS = listOf(LIMIT_SMALL, LIMIT_MID, LIMIT_LARGE)
+
+/** 数量档位；[FULL_POOL] 表示跑整池（全 A 约 5565 只）。 */
+internal val LIMIT_OPTIONS = listOf(LIMIT_SMALL, LIMIT_MID, LIMIT_LARGE, FULL_POOL)
 
 internal const val CHIP_FONT = 12
 internal const val NOTE_FONT = 11
@@ -52,11 +52,14 @@ internal fun StrategyToolbar(state: StrategyUiState, onRun: () -> Unit) {
         RunControls(state, onRun)
         if (state.running) {
             LinearProgressIndicator(
+                progress = { state.ratio },
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                 color = StockColors.Accent,
+                trackColor = StockColors.Divider,
             )
         }
     }
+    HorizontalDivider(color = StockColors.Divider, thickness = THIN_DIVIDER.dp)
 }
 
 @Composable
@@ -67,14 +70,17 @@ private fun PoolChips(state: StrategyUiState) {
                 selected = pool.id == state.selectedPoolId,
                 onClick = { state.selectPool(pool.id) },
                 label = { Text(pool.name, fontSize = CHIP_FONT.sp) },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = StockColors.AccentSoft,
-                    selectedLabelColor = StockColors.Accent,
-                ),
+                colors = chipColors(),
             )
         }
     }
 }
+
+@Composable
+internal fun chipColors() = FilterChipDefaults.filterChipColors(
+    selectedContainerColor = StockColors.AccentSoft,
+    selectedLabelColor = StockColors.Accent,
+)
 
 @Composable
 private fun RunControls(state: StrategyUiState, onRun: () -> Unit) {
@@ -84,12 +90,9 @@ private fun RunControls(state: StrategyUiState, onRun: () -> Unit) {
             FilterChip(
                 selected = state.limit == value,
                 onClick = { state.selectLimit(value) },
-                label = { Text("$value", fontSize = CHIP_FONT.sp) },
+                label = { Text(if (value == FULL_POOL) "全池" else "$value", fontSize = CHIP_FONT.sp) },
                 modifier = Modifier.padding(start = 6.dp),
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = StockColors.AccentSoft,
-                    selectedLabelColor = StockColors.Accent,
-                ),
+                colors = chipColors(),
             )
         }
         Spacer(Modifier.weight(1f))
@@ -97,6 +100,7 @@ private fun RunControls(state: StrategyUiState, onRun: () -> Unit) {
             onClick = onRun,
             enabled = !state.running && state.selectedPoolId != null,
             shape = RoundedCornerShape(BUTTON_RADIUS.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = StockColors.Accent),
         ) {
             Text(if (state.running) "分析中" else "运行策略", fontSize = ROW_FONT.sp)
         }
@@ -113,16 +117,21 @@ internal fun StrategySummary(state: StrategyUiState) {
             .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
         SummaryHead(report)
-        NoteLine(report.rulesText, StockColors.SubText)
-        report.failureSample?.let { NoteLine("失败原因：$it", StockColors.SubText) }
         Text(
-            text = if (state.onlyPicked) "只看入选（点击切回全部）" else "全部结果（点击只看入选）",
-            color = StockColors.Accent,
+            text = buildString {
+                append(report.poolName.ifBlank { "股票池" })
+                append(if (report.fullPool) "·全池" else "·前${report.analyzed}只")
+                append("  ·  持仓 ${report.heldCount} 只参与真实成本判定")
+            },
+            color = StockColors.SubText,
             fontSize = NOTE_FONT.sp,
-            modifier = Modifier
-                .padding(top = 4.dp)
-                .clickable { state.toggleOnlyPicked() },
+            modifier = Modifier.padding(top = 2.dp),
         )
+        NoteLine(report.rulesText, StockColors.SubText)
+        DiffLine(state.diff)
+        report.failureBreakdown?.let { NoteLine("失败分布：$it", StockColors.SubText) }
+        report.failureSample?.let { NoteLine("失败原因：$it", StockColors.SubText) }
+        ToggleRow(state)
     }
     HorizontalDivider(color = StockColors.Divider, thickness = THIN_DIVIDER.dp)
 }
@@ -139,6 +148,42 @@ private fun SummaryHead(report: RunReport) {
             color = StockColors.SubText,
             fontSize = NOTE_FONT.sp,
         )
+    }
+}
+
+/** 与上次运行对比：只报数量与方向，点开详情仍可逐只看。 */
+@Composable
+private fun DiffLine(diff: RunDiff?) {
+    val text = when {
+        diff == null -> "首次运行，暂无历史对比"
+        !diff.changed -> "与上次一致：${diff.added.size + diff.dropped.size} 只变化"
+        else -> "较上次：新增 ${diff.added.size} 只 · 掉出 ${diff.dropped.size} 只"
+    }
+    Text(text = text, color = StockColors.SubText, fontSize = NOTE_FONT.sp, modifier = Modifier.padding(top = 2.dp))
+}
+
+@Composable
+private fun ToggleRow(state: StrategyUiState) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+        Text(
+            text = if (state.onlyPicked) "只看入选（点击切回全部）" else "全部结果（点击只看入选）",
+            color = StockColors.Accent,
+            fontSize = NOTE_FONT.sp,
+            modifier = Modifier.clickable { state.toggleOnlyPicked() },
+        )
+        Spacer(Modifier.weight(1f))
+        Text("排序", color = StockColors.SubText, fontSize = NOTE_FONT.sp)
+        ResultSort.entries.forEach { sort ->
+            Text(
+                text = sort.label,
+                color = if (sort == state.sort) StockColors.Accent else StockColors.SubText,
+                fontSize = NOTE_FONT.sp,
+                fontWeight = if (sort == state.sort) FontWeight.SemiBold else FontWeight.Normal,
+                modifier = Modifier
+                    .padding(start = 8.dp)
+                    .clickable { state.selectSort(sort) },
+            )
+        }
     }
 }
 

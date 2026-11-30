@@ -2,6 +2,7 @@ package com.stockpick.data.manage.store
 
 import com.stockpick.core.common.Outcome
 import com.stockpick.domain.manage.model.CustomSourceSpec
+import com.stockpick.domain.manage.model.Holding
 import com.stockpick.domain.manage.model.ManageDefaults
 import com.stockpick.domain.manage.model.ManageSnapshot
 import com.stockpick.domain.manage.model.PoolKind
@@ -51,6 +52,7 @@ class JsonManageStoreTest {
             name = "分批建仓",
             params = mapOf("档位" to "3"),
         ),
+        holdings = listOf(Holding(symbol = "600519.SH", costPrice = 1580.0, openedAt = 1_700_000_000_000L)),
     )
 
     @Test
@@ -81,8 +83,17 @@ class JsonManageStoreTest {
         val file = File(dir, JsonManageStore.FILE_NAME)
         file.writeText("{ not json")
         assertNull(store(file).load())
-        file.writeText("""{"version":2,"pools":[]}""")
+        file.writeText("""{"version":99,"pools":[]}""")
         assertNull(store(file).load())
+    }
+
+    @Test
+    fun `旧版 v1 文件可读入且持仓为空`() = runTest {
+        val file = File(dir, JsonManageStore.FILE_NAME)
+        file.writeText("""{"version":1,"source":{"mode":"AUTO"},"pools":[],"strategies":[]}""")
+        val loaded = store(file).load()
+        assertTrue(loaded != null)
+        assertTrue(loaded!!.holdings.isEmpty())
     }
 
     @Test

@@ -1,0 +1,168 @@
+package com.stockpick.app.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.stockpick.app.manage.ManageTab
+import com.stockpick.app.strategy.RunRecord
+import com.stockpick.core.designsystem.StockColors
+import com.stockpick.domain.manage.model.ManageSnapshot
+import com.stockpick.domain.manage.model.PoolKind
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private const val TITLE_FONT = 20
+private const val ROW_TITLE_FONT = 14
+private const val LABEL_FONT = 11
+private const val CARD_FONT = 18
+private const val CORNER = 8
+private const val THIN_DIVIDER = 0.5
+private const val CELL_WEIGHT = 1f
+
+/** 个人中心上的入口回调；用对象打包，避免七个参数堆在一个签名里。 */
+internal class ProfileActions(
+    val onHoldings: () -> Unit,
+    val onManager: (ManageTab) -> Unit,
+    val onInspect: () -> Unit,
+)
+
+/** 页面选项：是否 debug 包、以及各入口回调。 */
+internal class ProfileOptions(val debug: Boolean, val actions: ProfileActions)
+
+/** 个人中心：一眼看清"几个池、几笔仓、几条策略、几个源"，再点进各管理页。 */
+@Composable
+internal fun ProfileScreen(snapshot: ManageSnapshot, lastRun: RunRecord?, options: ProfileOptions) {
+    val enabledStrategies = snapshot.strategies.count { it.enabled }
+    val sourceCount = SOURCE_COUNT + snapshot.source.customSources.size - snapshot.source.disabledSourceIds.size
+    val customSymbols = snapshot.pools.firstOrNull { it.kind == PoolKind.CUSTOM }?.symbols?.size ?: 0
+    Column(modifier = Modifier.fillMaxWidth().background(StockColors.Background)) {
+        Text(
+            text = "我的",
+            color = StockColors.Text,
+            fontSize = TITLE_FONT.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 8.dp),
+        )
+        StatGrid(
+            listOf(
+                "持仓" to "${snapshot.holdings.size}",
+                "自选" to "$customSymbols",
+                "启用策略" to "$enabledStrategies/${snapshot.strategies.size}",
+                "可用数据源" to "$sourceCount",
+            ),
+        )
+        SectionLabel("最近运行")
+        LastRunCard(lastRun)
+        SectionLabel("管理")
+        MenuSection(snapshot, options)
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text = text,
+        color = StockColors.SubText,
+        fontSize = LABEL_FONT.sp,
+        modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
+    )
+}
+
+@Composable
+private fun MenuSection(snapshot: ManageSnapshot, options: ProfileOptions) {
+    Column(modifier = Modifier.fillMaxWidth().background(StockColors.Card)) {
+        MenuRow("持仓管理", "真实成本参与止损止盈判定", options.actions.onHoldings)
+        MenuRow("数据源", "自动打分 / 手动钉选 / 自定义源", { options.actions.onManager(ManageTab.SOURCE) })
+        MenuRow("股票池", "内置 A 股、深证与自选池", { options.actions.onManager(ManageTab.POOL) })
+        MenuRow("策略参数", "选股 / 打分权重 / 买入 / 卖出", { options.actions.onManager(ManageTab.STRATEGY) })
+        if (options.debug) MenuRow("行情自检", "选源结果、各源分数与报价明细", options.actions.onInspect)
+        Text(
+            text = "持仓 ${snapshot.holdings.size} 笔 · 策略 ${snapshot.strategies.size} 条 · 池 ${snapshot.pools.size} 个",
+            color = StockColors.SubText,
+            fontSize = LABEL_FONT.sp,
+            modifier = Modifier.padding(16.dp),
+        )
+    }
+}
+
+private const val SOURCE_COUNT = 4
+private const val MILLIS_PER_SECOND = 1000
+
+@Composable
+private fun StatGrid(stats: List<Pair<String, String>>) {
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+        stats.chunked(2).forEach { pair ->
+            Row(modifier = Modifier.fillMaxWidth()) {
+                pair.forEach { (label, value) -> StatCell(label, value, Modifier.weight(CELL_WEIGHT)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatCell(label: String, value: String, modifier: Modifier) {
+    Column(
+        modifier = modifier
+            .padding(4.dp)
+            .background(StockColors.Card, RoundedCornerShape(CORNER.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Text(value, color = StockColors.Accent, fontSize = CARD_FONT.sp, fontWeight = FontWeight.Bold)
+        Text(label, color = StockColors.SubText, fontSize = LABEL_FONT.sp)
+    }
+}
+
+@Composable
+private fun LastRunCard(lastRun: RunRecord?) {
+    val text = if (lastRun == null) {
+        "还没有运行记录，去「选股」跑一次"
+    } else {
+        val time = SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(Date(lastRun.ranAt))
+        val seconds = lastRun.elapsedMs / MILLIS_PER_SECOND
+        "$time · ${lastRun.poolName} 入选 ${lastRun.picked}/${lastRun.analyzed} · ${seconds}s"
+    }
+    Text(
+        text = text,
+        color = if (lastRun == null) StockColors.SubText else StockColors.Text,
+        fontSize = 12.sp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .background(StockColors.Card, RoundedCornerShape(CORNER.dp))
+            .padding(12.dp),
+    )
+}
+
+@Composable
+private fun MenuRow(title: String, subtitle: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, color = StockColors.Text, fontSize = ROW_TITLE_FONT.sp)
+            Text(subtitle, color = StockColors.SubText, fontSize = LABEL_FONT.sp)
+        }
+        Text("›", color = StockColors.SubText, fontSize = 16.sp)
+    }
+    HorizontalDivider(
+        color = StockColors.Divider,
+        thickness = THIN_DIVIDER.dp,
+        modifier = Modifier.padding(start = 16.dp),
+    )
+}

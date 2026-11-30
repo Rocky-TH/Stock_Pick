@@ -100,3 +100,123 @@
   last_result: 通过
   evidence: docs/preview-home-quote.png、docs/preview-quote-detail.png
 
+
+- id: STC-STR-006
+  title: 真实持仓成本参与止损止盈判定
+  requirement: REQ-20261130-01
+  scenario: S-08、S-07
+  priority: P0
+  preconditions:
+    - 持仓页已建仓 600519.SH @1700.00
+    - 四条策略启用，卖出默认 -8% / +15%
+  steps:
+    - 持仓页确认「贵州茅台 600519.SH @1700.00 -13.79%」
+    - 选股页选 MyPool，点运行策略
+    - 读结果行与信号列
+  expected:
+    - 结果行第二行显示「持 @1700.00 -13.8%」
+    - 信号为「触发止损」（现价 1465.50，浮亏 -13.79% 已越过 -8%）
+    - 摘要显示「持仓 1 只参与真实成本判定」
+    - 未持仓标的不显示「持」，仍用模拟成本判定
+  automated: true
+  last_run: 2026-11-30
+  last_result: 通过
+  evidence: docs/preview-m5-holdings.png、docs/preview-m5-result.png
+
+- id: STC-STR-007
+  title: 打分因子权重可编辑并立即影响得分
+  requirement: REQ-20261130-01
+  scenario: S-05、S-06
+  priority: P0
+  preconditions:
+    - 打分策略「四因子加权」内置参数为 趋势35/动量25/量能20/位置20
+  steps:
+    - 我的 → 策略参数 → 四因子加权 → 编辑，把「位置」改为 70 保存
+    - 回到选股页，同一池同一数量重跑
+    - 对比摘要里的权重描述与榜单
+  expected:
+    - manage.json 中 params 变为 位置=70
+    - 摘要写出「权重 趋势35/动量25/量能20/位置70」
+    - 榜单顺序/得分随权重变化（实测 盛合晶微 86→80，屹唐股份 84→86）
+  automated: true
+  last_run: 2026-11-30
+  last_result: 通过
+  evidence: docs/preview-m5-weights.png、docs/preview-m5-manager.png
+
+- id: STC-STR-008
+  title: 运行结果与上次对比
+  requirement: REQ-20261130-01
+  scenario: S-07
+  priority: P1
+  preconditions:
+    - files/strategy/last-run.json 已存在（跑过一次）
+  steps:
+    - 同一池同一数量连续运行两次
+    - 读摘要里的对比行
+  expected:
+    - 首次运行显示「首次运行，暂无历史对比」
+    - 换池后显示「较上次：新增 X 只 · 掉出 Y 只」
+    - 结果完全一致时显示「与上次一致：0 只变化」
+  automated: false
+  last_run: 2026-11-30
+  last_result: 通过
+  evidence: docs/preview-m5-diff.png
+
+- id: STC-STR-009
+  title: 日/周/月 K 线切换与成交量、MA60
+  requirement: REQ-20261130-01
+  scenario: S-04
+  priority: P1
+  preconditions:
+    - 已有一批选股结果或自选行情
+  steps:
+    - 点开个股详情，点「周K」「月K」
+    - 观察蜡烛、均线、成交量与信息网格
+  expected:
+    - 日K 显示 60/91 根蜡烛 + MA5/MA20/MA60 + 底部成交量柱
+    - 周K 标题变「近N根周K」，蜡烛按周聚合（开首/收末/高低极值/量求和）
+    - 月K 同理；周期不足 20 根时 MA20 不出线（预期行为）
+    - 行情页打开的详情同时显示持仓成本与持仓盈亏
+  automated: false
+  last_run: 2026-11-30
+  last_result: 通过
+  evidence: docs/preview-m5-detail-day.png、docs/preview-m5-detail-week.png、docs/preview-m5-quote-detail.png
+
+- id: STC-STR-010
+  title: 整池运行、进度显示与内存护栏
+  requirement: REQ-20261130-01
+  scenario: S-07、S-11
+  priority: P1
+  preconditions:
+    - 内置池 A股 5565 只成分已缓存
+    - 模拟器可用内存约 2 GB
+  steps:
+    - 选股页选「A股」，数量点「全池」
+    - 点运行策略，观察进度、按钮态与内存
+    - 中途切到其他页面再回到选股
+  expected:
+    - 按钮变灰显示「分析中」，进度条与「正在分析 N/5565 只（x%）」同步推进
+    - 完成后结果表最多渲染 300 行，尾部提示其余条数
+    - 全程 PSS 稳定在 130~150 MB，无 OOM / 无崩溃
+  automated: false
+  last_run: 2026-11-30
+  last_result: 通过（内存护栏修复后）
+  evidence: docs/preview-m5-fullpool.png
+
+- id: STC-STR-011
+  title: 行情通道 501 与失败分类展示
+  requirement: REQ-20261130-01
+  scenario: S-11、S-02
+  priority: P2
+  preconditions:
+    - 出口网络对 web.ifzq.gtimg.cn 返回 501
+  steps:
+    - 选股页选「深证交易所上市股票」，数量 200，点运行
+    - 观察摘要里的失败数与「失败分布 / 失败原因」
+  expected:
+    - 腾讯日线自动改用 ifzq.gtimg.cn 域名，200 只里网络失败不超过个位数
+    - 失败原因按类别汇总，例如「失败分布：日线不足 9 · 网络 1」，不再只显示首条样例
+  automated: false
+  last_run: 2026-11-30
+  last_result: 通过
+  evidence: docs/preview-m5-szse.png

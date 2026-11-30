@@ -54,4 +54,24 @@ class ManageDefaultsMergeTest {
         assertTrue(merged.pools.any { it.id == ManageDefaults.POOL_ALL_A })
         assertTrue(merged.pools.any { it.id == "pool-x" })
     }
+
+    @Test
+    fun `旧版打分策略的数据源权重被迁移为个股四因子权重`() {
+        val legacy = ManageDefaults.strategies()
+            .first { it.id == ManageDefaults.STRATEGY_SCORE_FACTOR }
+            .copy(params = mapOf("成功率" to "40", "延迟" to "37", "新鲜度" to "13", "稳定性" to "10"))
+        val merged = ManageDefaults.merge(emptySnapshot().copy(strategies = listOf(legacy)))
+        val score = merged.strategies.first { it.id == ManageDefaults.STRATEGY_SCORE_FACTOR }
+        assertEquals(ManageDefaults.SCORE_WEIGHTS, score.params)
+    }
+
+    @Test
+    fun `已改为四因子权重后保留用户自定义值`() {
+        val edited = ManageDefaults.strategies()
+            .first { it.id == ManageDefaults.STRATEGY_SCORE_FACTOR }
+            .copy(params = mapOf("趋势" to "50", "动量" to "30", "量能" to "10", "位置" to "10"))
+        val merged = ManageDefaults.merge(emptySnapshot().copy(strategies = listOf(edited)))
+        val score = merged.strategies.first { it.id == ManageDefaults.STRATEGY_SCORE_FACTOR }
+        assertEquals("50", score.params["趋势"])
+    }
 }

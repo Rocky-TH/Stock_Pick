@@ -97,6 +97,26 @@ private fun IndexCell(name: String, quote: Quote?) {
     }
 }
 
+/** 整页覆盖的返回条：左边「‹ 返回」，中间标题，白底分隔线。 */
+@Composable
+fun BackBar(title: String, onBack: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(StockColors.Card)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "‹ 返回",
+            color = StockColors.SubText,
+            fontSize = 14.sp,
+            modifier = Modifier.clickable(onClick = onBack).padding(end = 10.dp),
+        )
+        Text(title, color = StockColors.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
 /** 底部导航项：文字 + 选中态红条，模仿券商 App 的 tab 栏。 */
 data class BottomTab(val label: String)
 

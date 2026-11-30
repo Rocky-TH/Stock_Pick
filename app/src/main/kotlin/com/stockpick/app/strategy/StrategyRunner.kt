@@ -9,6 +9,7 @@ import com.stockpick.domain.market.spi.StockUniverse
 import com.stockpick.domain.market.spi.UniverseEntry
 import com.stockpick.domain.market.spi.UniverseScope
 import com.stockpick.domain.strategy.engine.StrategyEngine
+import com.stockpick.domain.strategy.model.DailyBar
 import com.stockpick.domain.strategy.model.KlineSeries
 import com.stockpick.domain.strategy.model.StrategyResult
 import com.stockpick.domain.strategy.model.StrategyRules
@@ -21,6 +22,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
@@ -38,6 +40,9 @@ class StrategyRunner(
 ) {
     suspend fun pools(): List<StockPool> = repository.state.value.pools
 
+    /**
+     * 跑一批选股。[limit] 为 0 表示跑整池（全 A 约 5565 只），否则钳在 10..200。
+     */
     suspend fun run(poolId: String, limit: Int, onProgress: (Int, Int) -> Unit): Outcome<RunReport> {
         val snapshot = repository.state.value
         val pool = snapshot.pools.firstOrNull { it.id == poolId }
@@ -45,26 +50,39 @@ class StrategyRunner(
         if (!StrategyRulesBuilder.hasAnyEnabled(snapshot.strategies)) {
             return Outcome.Failure(AppError.InvalidConfig("strategy", "所有选股/买卖策略均已停用"))
         }
-        val entries = resolveEntries(pool).take(limit.coerceIn(MIN_LIMIT, MAX_LIMIT))
+        val entries = resolveEntries(pool).applyLimit(limit)
         if (entries.isEmpty()) {
             return Outcome.Failure(AppError.InvalidConfig("pool", "股票池为空或成分未就绪"))
         }
         val rules = StrategyRulesBuilder.from(snapshot.strategies)
+        val costs = snapshot.holdings.associate { it.symbol to it.costPrice }
         val startedAt = clock()
-        val ctx = AnalyzeContext(rules)
+        val ctx = AnalyzeContext(rules, costs)
         val results = analyzeAll(entries, ctx, onProgress)
+        klines.flush()
         return Outcome.Success(
             RunReport(
-                results = StrategyEngine.rank(results),
+                results = StrategyEngine.rank(results).stripStrategyBars(),
                 analyzed = entries.size,
-                failed = ctx.failed.get(),
-                failureSample = ctx.failureSample.get(),
+                failed = ctx.failedCount(),
+                failureSample = ctx.sample(),
+                failureBreakdown = ctx.breakdown(),
                 picked = results.count { it.passed },
                 elapsedMs = clock() - startedAt,
                 rulesText = StrategyRulesBuilder.describe(rules),
+                poolName = pool.name,
+                heldCount = results.count { it.costPrice != null },
+                fullPool = limit <= 0,
             ),
         )
     }
+
+    /** 详情页按需补日线：命中缓存后是毫秒级，不必把 5565 只的 K 线全留在内存里。 */
+    suspend fun barsOf(code: String): List<DailyBar> =
+        (klines.daily(code, KlineSource.DEFAULT_LIMIT) as? Outcome.Success)?.data?.bars.orEmpty()
+
+    private fun List<UniverseEntry>.applyLimit(limit: Int): List<UniverseEntry> =
+        if (limit <= 0) this else take(limit.coerceIn(MIN_LIMIT, MAX_LIMIT))
 
     /** 并发跑完整批，进度回调只在完成一只时触发一次。 */
     private suspend fun analyzeAll(
@@ -90,7 +108,7 @@ class StrategyRunner(
             is Outcome.Success -> outcome.data
         }
         val named = KlineSeries(entry.symbol, entry.name.ifBlank { series.name }, series.bars)
-        return when (val evaluated = StrategyEngine.evaluate(named, ctx.rules)) {
+        return when (val evaluated = StrategyEngine.evaluate(named, ctx.rules, ctx.costs[entry.symbol])) {
             is Outcome.Success -> evaluated.data
             is Outcome.Failure -> ctx.fail(evaluated.error)
         }
@@ -133,15 +151,29 @@ class StrategyRunner(
         is Outcome.Failure -> emptyList()
     }
 
-    /** 一批运行的共享状态：规则 + 失败计数 + 首条失败原因。 */
-    private class AnalyzeContext(val rules: StrategyRules) {
-        val failed = AtomicInteger(0)
-        val failureSample = AtomicReference<String?>(null)
+    /** 一批运行的共享状态：规则 + 持仓成本 + 失败计数 + 分类汇总。 */
+    private class AnalyzeContext(val rules: StrategyRules, val costs: Map<String, Double>) {
+        private val failed = AtomicInteger(0)
+        private val failureSample = AtomicReference<String?>(null)
+        private val buckets = ConcurrentHashMap<String, AtomicInteger>()
 
+        /** 失败分类计数，便于全池跑时区分"网络不通"与"这只票历史太短"。 */
         fun fail(error: AppError): StrategyResult? {
             failed.incrementAndGet()
             failureSample.compareAndSet(null, error.brief())
+            buckets.computeIfAbsent(error.kind()) { AtomicInteger(0) }.incrementAndGet()
             return null
+        }
+
+        fun failedCount(): Int = failed.get()
+
+        fun sample(): String? = failureSample.get()
+
+        /** 只有两种以上原因才汇总；单一原因交给首条样例。 */
+        fun breakdown(): String? {
+            if (buckets.size <= 1) return null
+            return buckets.entries.sortedByDescending { it.value.get() }
+                .joinToString(" · ") { "${it.key} ${it.value.get()}" }
         }
     }
 
@@ -151,12 +183,26 @@ class StrategyRunner(
         const val MAX_LIMIT = 200
         const val ATTEMPTS = 2
         const val RETRY_DELAY_MS = 500L
+        const val DETAIL_BARS_MAX = 400
+        const val DETAIL_BARS_KEEP = 300
         private const val REASON_CHARS = 80
 
         private fun AppError.brief(): String = when (this) {
             is AppError.Network -> "网络：${reason.take(REASON_CHARS)}"
             is AppError.DataUnavailable -> "数据：${reason.orEmpty().take(REASON_CHARS)}"
             is AppError.InvalidConfig -> reason
+            is AppError.StorageFailure -> "存储失败"
+            is AppError.AlgorithmFailure -> "策略失败"
+            AppError.Unauthorized -> "未授权"
+            AppError.Cancelled -> "已取消"
+        }
+
+        /** 汇总用的粗分类，不把每只票的具体报文都摊开。 */
+        private fun AppError.kind(): String = when (this) {
+            is AppError.Network -> "网络"
+            is AppError.DataUnavailable ->
+                if (reason.contains("日线不足")) "日线不足" else "数据缺失"
+            is AppError.InvalidConfig -> "代码非法"
             is AppError.StorageFailure -> "存储失败"
             is AppError.AlgorithmFailure -> "策略失败"
             AppError.Unauthorized -> "未授权"

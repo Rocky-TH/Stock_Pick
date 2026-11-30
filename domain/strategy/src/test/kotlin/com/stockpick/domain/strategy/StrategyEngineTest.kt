@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions")
+
 package com.stockpick.domain.strategy
 
 import com.stockpick.core.common.AppError
@@ -117,6 +119,52 @@ class StrategyEngineTest {
         val metrics = FactorCalculator.metrics(series(flat(70), volumes).bars)
         assertTrue(metrics.volRatio < 0.5)
         assertTrue(RuleEvaluator.sellHits(series(flat(70)).bars, SellRules()).isEmpty())
+    }
+
+    @Test
+    fun `真实持仓成本优先于模拟成本`() {
+        // 模拟成本（20 日前收盘）是 10 元，现价 10 元不触发；
+        // 但真实成本 12 元 → 亏 16.7%，应触发 -8% 止损。
+        val costCase = StrategyEngine.evaluate(
+            series(flat(66) + 10.0),
+            StrategyRules(),
+            costPrice = 12.0,
+        )
+        val result = (costCase as Outcome.Success).data
+        assertTrue(SignalTag.SELL_STOP in result.signals)
+        assertEquals(12.0, result.costPrice)
+        assertEquals(-16.6666, result.pnlPct ?: 0.0, 0.001)
+
+        // 真实成本 9 元、现价 10 元 → +11%，不触及 +15% 止盈
+        val mild = StrategyEngine.evaluate(series(flat(66) + 10.0), StrategyRules(), costPrice = 8.0)
+        val mildResult = (mild as Outcome.Success).data
+        assertTrue(SignalTag.SELL_TAKE in mildResult.signals)
+    }
+
+    @Test
+    fun `打分权重改变会改变总分`() {
+        val bars = series(flat(61) + 12.0)
+        val trendHeavy = StrategyEngine.evaluate(
+            bars,
+            StrategyRules(score = com.stockpick.domain.strategy.model.ScoreRules(
+                trendWeight = 100.0,
+                momentumWeight = 0.0,
+                volumeWeight = 0.0,
+                positionWeight = 0.0,
+            )),
+        )
+        val flatScore = StrategyEngine.evaluate(
+            bars,
+            StrategyRules(score = com.stockpick.domain.strategy.model.ScoreRules(
+                trendWeight = 10.0,
+                momentumWeight = 40.0,
+                volumeWeight = 30.0,
+                positionWeight = 20.0,
+            )),
+        )
+        val heavy = (trendHeavy as Outcome.Success).data.score
+        val mixed = (flatScore as Outcome.Success).data.score
+        assertTrue(heavy > mixed)
     }
 
     @Test

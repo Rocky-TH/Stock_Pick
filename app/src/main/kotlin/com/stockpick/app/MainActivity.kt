@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,16 +19,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.stockpick.app.debug.MarketStatusScreen
+import com.stockpick.app.holdings.HoldingDeps
+import com.stockpick.app.holdings.HoldingsScreen
+import com.stockpick.app.manage.ManageTab
 import com.stockpick.app.manage.ManagerContext
 import com.stockpick.app.manage.ManagerScreen
 import com.stockpick.app.manage.Messenger
 import com.stockpick.app.manage.XueqiuCookieStore
+import com.stockpick.app.strategy.RunHistoryStore
+import com.stockpick.app.strategy.RunRecord
 import com.stockpick.app.strategy.StrategyRunner
 import com.stockpick.app.strategy.StrategyScreen
 import com.stockpick.app.ui.BottomBar
 import com.stockpick.app.ui.BottomTab
 import com.stockpick.app.ui.DEFAULT_WATCHLIST
 import com.stockpick.app.ui.IndexBar
+import com.stockpick.app.ui.ProfileActions
+import com.stockpick.app.ui.ProfileScreen
 import com.stockpick.app.ui.QuoteBoard
 import com.stockpick.app.ui.QuoteDeps
 import com.stockpick.core.designsystem.StockColors
@@ -39,12 +47,14 @@ import com.stockpick.domain.market.spi.QuoteTransport
 import com.stockpick.domain.market.spi.StockUniverse
 import com.stockpick.domain.strategy.spi.KlineSource
 import dagger.hilt.android.AndroidEntryPoint
+import java.io.File
 import javax.inject.Inject
 
 private const val OUTER_DIVIDER = 0.5
 
 @AndroidEntryPoint
-class MainActivity : ComponentActivity() {    @Inject
+class MainActivity : ComponentActivity() {
+    @Inject
     lateinit var sourceRouter: SourceRouter
 
     @Inject
@@ -72,7 +82,7 @@ class MainActivity : ComponentActivity() {    @Inject
         }
     }
 
-    /** 同花顺式外壳：顶部指数条 + 内容区 + 底部 tab（debug 多一个「自检」）。 */
+    /** 同花顺式外壳：顶部指数条 + 内容区 + 底部 tab；管理页与自检页作为整页覆盖弹出。 */
     @Suppress("LongMethod")
     @Composable
     private fun AppRoot(debug: Boolean) {
@@ -86,36 +96,69 @@ class MainActivity : ComponentActivity() {    @Inject
                 messenger = Messenger({}, {}),
             )
         }
+        val history = remember {
+            RunHistoryStore(File(applicationContext.filesDir, "${RunHistoryStore.DIR}/${RunHistoryStore.FILE_NAME}"))
+        }
         val runner = remember { StrategyRunner(manageRepository, stockUniverse, klineSource) }
+        val holdingDeps = remember { HoldingDeps(manageRepository, sourceRouter, stockUniverse, klineSource) }
         val manageState by manageRepository.state.collectAsState()
         val watchlist = remember(manageState.pools) {
             manageState.pools.firstOrNull { it.kind == PoolKind.CUSTOM && it.symbols.isNotEmpty() }
                 ?.symbols
                 ?: DEFAULT_WATCHLIST
         }
-        var page by remember { mutableStateOf(0) }
-        val deps = remember { QuoteDeps(sourceRouter, stockUniverse, klineSource) }
-        val tabs = remember(debug) {
-            listOf(BottomTab("行情"), BottomTab("选股")).let {
-                if (debug) it + BottomTab("自检") + BottomTab("我的") else it + BottomTab("我的")
-            }
+        val holdings = remember(manageState.holdings) {
+            manageState.holdings.associate { it.symbol to it.costPrice }
         }
+        var page by remember { mutableStateOf(0) }
+        var managerTab by remember { mutableStateOf<ManageTab?>(null) }
+        var inspecting by remember { mutableStateOf(false) }
+        var lastRun by remember { mutableStateOf<RunRecord?>(null) }
+        val deps = remember { QuoteDeps(sourceRouter, stockUniverse, klineSource) }
+        val tabs = remember { listOf(BottomTab("行情"), BottomTab("选股"), BottomTab("持仓"), BottomTab("我的")) }
+        LaunchedEffect(history) { lastRun = history.load() }
 
         Column(modifier = Modifier.fillMaxSize().statusBarsPadding().background(StockColors.Background)) {
             IndexBar(sourceRouter)
             Box(modifier = Modifier.weight(1f)) {
-                when (page) {
-                    0 -> QuoteBoard(deps, watchlist)
-                    1 -> StrategyScreen(runner, Modifier.fillMaxSize())
-                    else -> if (debug && page == 2) {
-                        MarketStatusScreen(sourceRouter)
-                    } else {
-                        ManagerScreen(ctx, modifier = Modifier.fillMaxSize())
-                    }
+                when {
+                    managerTab != null -> ManagerScreen(
+                        route = com.stockpick.app.manage.ManagerRoute(
+                            ctx = ctx,
+                            initialTab = managerTab ?: ManageTab.SOURCE,
+                            onBack = { managerTab = null },
+                        ),
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    inspecting -> InspectPage(onBack = { inspecting = false })
+                    page == 0 -> QuoteBoard(deps, watchlist, holdings)
+                    page == 1 -> StrategyScreen(runner, history, Modifier.fillMaxSize())
+                    page == 2 -> HoldingsScreen(holdingDeps, Modifier.fillMaxSize())
+                    else -> ProfileScreen(
+                        snapshot = manageState,
+                        lastRun = lastRun,
+                        options = com.stockpick.app.ui.ProfileOptions(
+                            debug = debug,
+                            actions = ProfileActions(
+                                onHoldings = { page = 2 },
+                                onManager = { tab -> managerTab = tab },
+                            onInspect = { inspecting = true },
+                            ),
+                        ),
+                    )
                 }
             }
             HorizontalDivider(color = StockColors.Divider, thickness = OUTER_DIVIDER.dp)
-            BottomBar(tabs = tabs, selected = page, onSelect = { page = it })
+            BottomBar(tabs = tabs, selected = page, onSelect = { page = it; managerTab = null; inspecting = false })
+        }
+    }
+
+    /** 自检页带返回条，从「我的」进入，不再占一个底部 tab。 */
+    @Composable
+    private fun InspectPage(onBack: () -> Unit) {
+        Column(modifier = Modifier.fillMaxSize().background(StockColors.Background)) {
+            com.stockpick.app.ui.BackBar(title = "行情自检", onBack = onBack)
+            MarketStatusScreen(sourceRouter)
         }
     }
 }

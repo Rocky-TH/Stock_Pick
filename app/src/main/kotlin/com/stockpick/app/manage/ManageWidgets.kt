@@ -1,14 +1,16 @@
 package com.stockpick.app.manage
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -20,9 +22,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.stockpick.core.designsystem.StockColors
 import com.stockpick.domain.manage.model.PoolKind
 import com.stockpick.domain.manage.model.StrategyItem
 
@@ -174,11 +179,22 @@ fun PoolKind.label(): String = when (this) {
     PoolKind.CUSTOM -> "自选代码"
 }
 
+/** 区块标题：左侧红竖条 + 标题 + 灰色说明，与行情页的分区保持一致。 */
 @Composable
 fun SectionHeader(title: String, subtitle: String? = null) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        subtitle?.let { Text(it, fontSize = 11.sp) }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
+        Text(
+            text = " ",
+            modifier = Modifier
+                .size(width = 3.dp, height = 14.dp)
+                .clip(RoundedCornerShape(1.dp))
+                .background(StockColors.Accent),
+            fontSize = 1.sp,
+        )
+        Column(modifier = Modifier.padding(start = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, color = StockColors.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            subtitle?.let { Text(it, color = StockColors.SubText, fontSize = 11.sp) }
+        }
     }
 }
 
@@ -192,10 +208,23 @@ class StrategyActions(
 
 @Composable
 fun StrategyCard(item: StrategyItem, actions: StrategyActions) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = StockColors.Card),
+    ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(item.name + if (item.builtIn) "  · 内置" else "", fontSize = 14.sp)
-            Text(paramsToText(item.params).replace('\n', ' '), fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+            Text(
+                text = item.name + if (item.builtIn) "  · 内置" else "",
+                color = StockColors.Text,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                text = paramsToText(item.params).replace('\n', ' '),
+                color = StockColors.SubText,
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+            )
             RowActions(
                 enabled = item.enabled,
                 onToggle = { actions.onToggle(item, it) },

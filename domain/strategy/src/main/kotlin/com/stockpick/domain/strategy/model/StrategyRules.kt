@@ -9,7 +9,7 @@ data class PickRules(
 
 /**
  * 打分权重：趋势 35 / 动量 25 / 量能 20 / 位置 20，合计 100。
- * 与管理页的「四因子加权」不同——那一组权重衡量的是数据源质量，不是个股。
+ * 与管理页「四因子加权」的键一一对应（趋势/动量/量能/位置），改权重会直接改变排序。
  */
 data class ScoreRules(
     val trendWeight: Double = 35.0,
@@ -63,6 +63,7 @@ data class StrategyMetrics(
  * 单只标的的策略结论。
  *
  * [bars] 只带最后 [CHART_BARS] 根日线，供详情页画 K 线；默认空列表，方便测试构造。
+ * [costPrice] 非空表示这只票在持仓里，卖出信号按真实成本判定，[pnlPct] 即真实浮动盈亏。
  */
 data class StrategyResult(
     val code: String,
@@ -74,6 +75,8 @@ data class StrategyResult(
     val signals: List<SignalTag>,
     val metrics: StrategyMetrics,
     val bars: List<DailyBar> = emptyList(),
+    val costPrice: Double? = null,
+    val pnlPct: Double? = null,
 ) {
     companion object {
         const val CHART_BARS = 60

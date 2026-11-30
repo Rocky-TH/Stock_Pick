@@ -4,6 +4,7 @@ import com.stockpick.core.common.AppError
 import com.stockpick.core.common.Outcome
 import com.stockpick.domain.manage.codec.SymbolRules
 import com.stockpick.domain.manage.model.CustomSourceSpec
+import com.stockpick.domain.manage.model.Holding
 import com.stockpick.domain.manage.model.ManageDefaults
 import com.stockpick.domain.manage.model.ManageSnapshot
 import com.stockpick.domain.manage.model.PoolKind
@@ -167,6 +168,32 @@ class ManageRepository(
         val target = current.strategies.firstOrNull { it.id == strategyId } ?: return@commit missing(strategyId)
         if (target.builtIn) return@commit invalid("strategyId", "内置策略不可删除，可停用")
         Outcome.Success(current.copy(strategies = current.strategies.filterNot { it.id == strategyId }))
+    }
+
+    /**
+     * 建仓/改成本。已存在同代码持仓时保留原建仓日，只更新成本，
+     * 避免用户只是想修正成本，却把"持仓天数"重置掉。
+     */
+    suspend fun upsertHolding(
+        symbol: String,
+        costText: String,
+        openedAt: Long,
+    ): Outcome<ManageSnapshot> = commit { current ->
+        val code = SymbolRules.normalize(symbol) ?: return@commit invalid("symbol", "股票代码无法解析")
+        val cost = costText.trim().toDoubleOrNull()
+        if (cost == null || cost <= 0.0 || cost > Holding.COST_LIMIT) {
+            return@commit invalid("costPrice", "成本价需为 0~${Holding.COST_LIMIT.toInt()} 的正数")
+        }
+        val previous = current.holdings.firstOrNull { it.symbol == code }
+        val holding = Holding(symbol = code, costPrice = cost, openedAt = previous?.openedAt ?: openedAt)
+        val others = current.holdings.filterNot { it.symbol == code }
+        Outcome.Success(current.copy(holdings = others + holding))
+    }
+
+    suspend fun removeHolding(symbol: String): Outcome<ManageSnapshot> = commit { current ->
+        val code = SymbolRules.normalize(symbol) ?: return@commit missing(symbol)
+        if (current.holdings.none { it.symbol == code }) return@commit missing(code)
+        Outcome.Success(current.copy(holdings = current.holdings.filterNot { it.symbol == code }))
     }
 
     private suspend fun commit(block: (ManageSnapshot) -> Outcome<ManageSnapshot>): Outcome<ManageSnapshot> =

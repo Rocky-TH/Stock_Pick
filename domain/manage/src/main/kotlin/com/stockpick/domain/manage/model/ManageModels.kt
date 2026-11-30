@@ -113,10 +113,11 @@ data class StrategyItem(
     }
 }
 
-/** 管理域全量快照：一次读、一次写，避免三个文件各写一半。 */
+/** 管理域全量快照：一次读、一次写，避免三个文件各写一半。持仓也放这里，卖出规则才有真实成本。 */
 data class ManageSnapshot(
     val source: SourceSettings = SourceSettings(),
     val pools: List<StockPool> = emptyList(),
     val strategies: List<StrategyItem> = emptyList(),
+    val holdings: List<Holding> = emptyList(),
 )
 

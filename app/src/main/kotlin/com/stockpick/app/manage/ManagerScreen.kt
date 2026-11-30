@@ -1,15 +1,17 @@
 package com.stockpick.app.manage
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -18,9 +20,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.stockpick.core.designsystem.StockColors
 import kotlinx.coroutines.delay
 
 enum class ManageTab(val label: String) {
@@ -31,13 +38,26 @@ enum class ManageTab(val label: String) {
 
 /** 提示自动消失，避免"已保存"字样一直挂在页面上。 */
 private const val NOTICE_MILLIS = 4000L
+private const val TITLE_FONT = 15
+private const val TAB_FONT = 14
+private const val TAB_UNDERLINE_WIDTH = 24
+private const val TAB_UNDERLINE_HEIGHT = 2
+private const val THIN_DIVIDER = 0.5
 
-/** 管理中心：三块配置在一个页面内切换，写完立即同步给路由。 */
+/** 管理页的入参：依赖、默认页签、返回回调。 */
+class ManagerRoute(
+    val ctx: ManagerContext,
+    val initialTab: ManageTab,
+    val onBack: () -> Unit,
+)
+
+/** 管理中心：同花顺式外壳（返回 + 标题 + 下划线页签），三块配置在一个页面内切换，写完立即同步给路由。 */
 @Suppress("LongMethod") // 页面骨架：标题、页签、两行提示、分隔线与内容挂载，属于同一个作用域
 @Composable
-fun ManagerScreen(ctx: ManagerContext, modifier: Modifier = Modifier) {
+fun ManagerScreen(route: ManagerRoute, modifier: Modifier = Modifier) {
+    val ctx = route.ctx
     val snapshot by ctx.repository.state.collectAsState()
-    var tab by remember { mutableStateOf(ManageTab.SOURCE) }
+    var tab by remember(route.initialTab) { mutableStateOf(route.initialTab) }
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     val bound = remember(ctx) {
@@ -56,29 +76,78 @@ fun ManagerScreen(ctx: ManagerContext, modifier: Modifier = Modifier) {
             notice = null
         }
     }
-    Scaffold(modifier = modifier) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text("管理中心", style = MaterialTheme.typography.titleLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ManageTab.entries.forEach { entry ->
-                    FilterChip(selected = tab == entry, onClick = { tab = entry }, label = { Text(entry.label) })
-                }
+    Column(modifier = modifier.fillMaxSize().background(StockColors.Background)) {
+        BackBar(route.onBack)
+        TabStrip(tab) { tab = it }
+        HorizontalDivider(color = StockColors.Divider, thickness = THIN_DIVIDER.dp)
+        Column(modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp)) {
+            error?.let { Text(it, fontSize = 12.sp, color = StockColors.Accent) }
+            notice?.let {
+                Text(
+                    text = it,
+                    fontSize = 12.sp,
+                    color = StockColors.Accent,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
             }
-            error?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
-            notice?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary) }
-            HorizontalDivider()
             Box(modifier = Modifier.fillMaxSize()) {
                 when (tab) {
                     ManageTab.SOURCE -> SourceTab(bound, snapshot)
                     ManageTab.POOL -> PoolTab(bound, snapshot)
                     ManageTab.STRATEGY -> StrategyTab(bound, snapshot)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackBar(onBack: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(StockColors.Card)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "‹ 返回",
+            color = StockColors.SubText,
+            fontSize = TAB_FONT.sp,
+            modifier = Modifier.clickable(onClick = onBack).padding(end = 10.dp),
+        )
+        Text("管理中心", color = StockColors.Text, fontSize = TITLE_FONT.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** 下划线页签，选中红字 + 红条，与底部 tab 保持同一套视觉。 */
+@Composable
+private fun TabStrip(selected: ManageTab, onSelect: (ManageTab) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().background(StockColors.Card),
+        horizontalArrangement = Arrangement.Start,
+    ) {
+        ManageTab.entries.forEach { entry ->
+            val active = entry == selected
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.clickable { onSelect(entry) }.padding(horizontal = 16.dp, vertical = 10.dp),
+            ) {
+                Text(
+                    text = entry.label,
+                    color = if (active) StockColors.Accent else StockColors.SubText,
+                    fontSize = TAB_FONT.sp,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                )
+                Text(
+                    text = " ",
+                    modifier = Modifier
+                        .padding(top = 4.dp)
+                        .size(width = TAB_UNDERLINE_WIDTH.dp, height = TAB_UNDERLINE_HEIGHT.dp)
+                        .clip(RoundedCornerShape(1.dp))
+                        .background(if (active) StockColors.Accent else Color.Transparent),
+                    fontSize = 1.sp,
+                )
             }
         }
     }

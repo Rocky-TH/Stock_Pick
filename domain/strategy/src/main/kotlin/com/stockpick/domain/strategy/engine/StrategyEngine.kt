@@ -17,7 +17,14 @@ object StrategyEngine {
     private const val MIN_BARS = 62
     private const val PERCENT = 100.0
 
-    fun evaluate(series: KlineSeries, rules: StrategyRules = StrategyRules()): Outcome<StrategyResult> {
+    /**
+     * @param costPrice 持仓成本：非空时卖出信号与盈亏都按它算；为空则用 holdingDays 前收盘模拟。
+     */
+    fun evaluate(
+        series: KlineSeries,
+        rules: StrategyRules = StrategyRules(),
+        costPrice: Double? = null,
+    ): Outcome<StrategyResult> {
         val bars = series.bars
         val need = maxOf(MIN_BARS, rules.pick.period + 2)
         if (bars.size < need) {
@@ -31,7 +38,7 @@ object StrategyEngine {
         val signals = buildList {
             if (RuleEvaluator.pickPassed(metrics, close, rules.pick)) add(SignalTag.PICK)
             if (RuleEvaluator.buyHit(metrics, close, rules.buy)) add(SignalTag.BUY)
-            addAll(RuleEvaluator.sellHits(bars, rules.sell))
+            addAll(RuleEvaluator.sellHits(bars, rules.sell, costPrice))
         }
         val passed = if (rules.pick.enabled) SignalTag.PICK in signals else true
         return Outcome.Success(
@@ -45,6 +52,8 @@ object StrategyEngine {
                 signals = signals,
                 metrics = metrics,
                 bars = bars.takeLast(StrategyResult.CHART_BARS),
+                costPrice = costPrice,
+                pnlPct = costPrice?.takeIf { it > 0.0 }?.let { Indicators.changeRatio(close, it) * PERCENT },
             ),
         )
     }

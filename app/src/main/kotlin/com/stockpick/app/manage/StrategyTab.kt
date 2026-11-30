@@ -35,7 +35,10 @@ fun StrategyTab(ctx: ManagerContext, snapshot: ManageSnapshot) {
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        SectionHeader("策略管理", "选股 / 打分 / 买入 / 卖出四类；参数以键值保存，供引擎解释")
+        SectionHeader(
+            "策略管理",
+            "四类策略按顺序参与运行；「四因子加权」的趋势/动量/量能/位置直接决定得分与排序，改完重跑即生效",
+        )
         StrategyCategory.entries.forEach { category ->
             val items = snapshot.strategies.filter { it.category == category }
             StrategyCategoryBlock(

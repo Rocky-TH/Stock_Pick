@@ -10,10 +10,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -77,14 +75,14 @@ internal class QuoteDeps(
 )
 
 /** 弹窗要展示的标的：代码、名称、当前报价（可能还没刷出来）。 */
-private data class QuoteTarget(val code: String, val name: String, val quote: Quote?)
+private data class QuoteTarget(val code: String, val name: String, val quote: Quote?, val cost: Double? = null)
 
 /**
- * 同花顺式「自选行情」：15 秒刷新一批报价，按涨跌幅排序，点开看日线。
+ * 同花顺式「自选行情」：15 秒刷新一批报价，按涨跌幅排序，点开看日/周/月 K 线。
  * 与选股页共用同一套取数通道，不另开网络栈。
  */
 @Composable
-internal fun QuoteBoard(deps: QuoteDeps, symbols: List<String>) {
+internal fun QuoteBoard(deps: QuoteDeps, symbols: List<String>, holdings: Map<String, Double> = emptyMap()) {
     var quotes by remember { mutableStateOf<List<Quote>>(emptyList()) }
     var names by remember { mutableStateOf(DEFAULT_NAMES) }
     var failed by remember { mutableStateOf(false) }
@@ -109,23 +107,35 @@ internal fun QuoteBoard(deps: QuoteDeps, symbols: List<String>) {
     }
 
     Column(modifier = Modifier.fillMaxWidth().background(StockColors.Card)) {
-        BoardHeader(count = symbols.size, failed = failed)
+        BoardHeader(count = symbols.size, failed = failed, heldCount = holdings.size)
         QuoteHeaderRow()
-        QuoteList(quotes, names) { quote, name -> target = QuoteTarget(quote.code, name, quote) }
+        QuoteList(quotes, QuoteMeta(names, holdings)) { quote, name ->
+            target = QuoteTarget(quote.code, name, quote, holdings[quote.code])
+        }
     }
 
     target?.let { pick ->
         val latest = quotes.firstOrNull { it.code == pick.code }
-        QuoteDetailDialog(deps, pick.copy(quote = latest), onDismiss = { target = null })
+        QuoteDetail(deps, pick.copy(quote = latest), onDismiss = { target = null })
     }
 }
 
+/** 名称与持仓成本随列表一起传，避免行签名堆到四个参数。 */
+private class QuoteMeta(val names: Map<String, String>, val holdings: Map<String, Double>)
+
+/** 行数据：报价 + 名称 + 可选持仓成本。 */
+private data class QuoteRowData(val quote: Quote, val name: String, val cost: Double?)
+
 @Composable
-private fun QuoteList(quotes: List<Quote>, names: Map<String, String>, onPick: (Quote, String) -> Unit) {
+private fun QuoteList(
+    quotes: List<Quote>,
+    meta: QuoteMeta,
+    onPick: (Quote, String) -> Unit,
+) {
     LazyColumn {
         items(quotes.sortedByDescending { changeOf(it) }, key = { it.code }) { quote ->
-            val name = names[quote.code] ?: quote.code
-            QuoteRow(quote = quote, name = name) { onPick(quote, name) }
+            val name = meta.names[quote.code] ?: quote.code
+            QuoteRow(QuoteRowData(quote, name, meta.holdings[quote.code])) { onPick(quote, name) }
         }
         if (quotes.isEmpty()) {
             item { EmptyHint() }
@@ -134,13 +144,14 @@ private fun QuoteList(quotes: List<Quote>, names: Map<String, String>, onPick: (
 }
 
 @Composable
-private fun BoardHeader(count: Int, failed: Boolean) {
+private fun BoardHeader(count: Int, failed: Boolean, heldCount: Int) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("自选行情", color = StockColors.Text, fontSize = TITLE_FONT.sp, fontWeight = FontWeight.SemiBold)
         Text("  $count 只", color = StockColors.SubText, fontSize = HEADER_FONT.sp)
+        if (heldCount > 0) Text("  · 持仓 $heldCount", color = StockColors.Accent, fontSize = HEADER_FONT.sp)
         Text(
             text = if (failed) "  刷新失败，稍后重试" else "  15s 刷新",
             color = StockColors.SubText,
@@ -178,8 +189,11 @@ private fun RowScope.HeaderCell(text: String, weight: Float) {
 }
 
 @Composable
-private fun QuoteRow(quote: Quote, name: String, onClick: () -> Unit) {
+private fun QuoteRow(data: QuoteRowData, onClick: () -> Unit) {
+    val quote = data.quote
     val change = changeOf(quote)
+    val cost = data.cost
+    val costChange = cost?.let { (quote.last / it - 1.0) * PERCENT }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -189,8 +203,18 @@ private fun QuoteRow(quote: Quote, name: String, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(W_NAME)) {
-            Text(name, color = StockColors.Text, fontSize = ROW_FONT.sp, maxLines = 1)
-            Text(quote.code, color = StockColors.SubText, fontSize = HEADER_FONT.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(data.name, color = StockColors.Text, fontSize = ROW_FONT.sp, maxLines = 1)
+                if (cost != null) HeldTag()
+            }
+            Text(
+                text = costChange?.let {
+                    String.format(Locale.CHINA, "持 @%.2f  %+.1f%%", cost, it)
+                } ?: quote.code,
+                color = costChange?.let(::priceColor) ?: StockColors.SubText,
+                fontSize = HEADER_FONT.sp,
+                maxLines = 1,
+            )
         }
         QuoteCell(money(quote.last), priceColor(change), PRICE_FONT)
         QuoteCell(String.format(Locale.CHINA, "%+.2f", quote.last - quote.prevClose), priceColor(change), ROW_FONT)
@@ -200,6 +224,16 @@ private fun QuoteRow(quote: Quote, name: String, onClick: () -> Unit) {
         color = StockColors.Divider,
         thickness = THIN_DIVIDER.dp,
         modifier = Modifier.padding(start = 12.dp),
+    )
+}
+
+@Composable
+private fun HeldTag() {
+    Text(
+        text = " 持",
+        color = StockColors.Accent,
+        fontSize = HEADER_FONT.sp,
+        fontWeight = FontWeight.SemiBold,
     )
 }
 
@@ -215,48 +249,28 @@ private fun RowScope.QuoteCell(text: String, color: androidx.compose.ui.graphics
 }
 
 @Composable
-private fun QuoteDetailDialog(deps: QuoteDeps, target: QuoteTarget, onDismiss: () -> Unit) {
+private fun QuoteDetail(deps: QuoteDeps, target: QuoteTarget, onDismiss: () -> Unit) {
     var bars by remember(target.code) { mutableStateOf<List<DailyBar>>(emptyList()) }
     LaunchedEffect(target.code) {
         bars = runCatching { deps.klines.daily(target.code, QUOTE_LIMIT) }.getOrNull()
             ?.let { (it as? Outcome.Success)?.data?.bars }
             .orEmpty()
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
-        title = { Text("${target.name}  ${target.code}", fontSize = 16.sp) },
-        text = {
-            Column {
-                PriceHead(target.quote)
-                if (bars.isEmpty()) {
-                    Text("日线加载中…", color = StockColors.SubText, fontSize = HEADER_FONT.sp)
-                } else {
-                    KlineChart(bars)
-                }
-            }
-        },
+    val quote = target.quote
+    val price = quote?.last ?: 0.0
+    val cost = target.cost
+    StockDetailDialog(
+        data = StockDetailData(
+            code = target.code,
+            name = target.name,
+            price = price,
+            changePct = quote?.let { changeOf(it) } ?: 0.0,
+            bars = bars,
+            costPrice = cost,
+            pnlPct = cost?.takeIf { it > 0.0 }?.let { (price / it - 1.0) * PERCENT },
+        ),
+        onDismiss = onDismiss,
     )
-}
-
-@Composable
-private fun PriceHead(quote: Quote?) {
-    val change = quote?.let { changeOf(it) } ?: 0.0
-    Row(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-        Text(
-            text = quote?.let { money(it.last) } ?: "--",
-            color = priceColor(change),
-            fontSize = 18.sp,
-            fontWeight = FontWeight.SemiBold,
-            fontFamily = FontFamily.Monospace,
-        )
-        Text(
-            text = String.format(Locale.CHINA, "  %+.2f%%", change),
-            color = priceColor(change),
-            fontSize = ROW_FONT.sp,
-            modifier = Modifier.padding(top = 4.dp),
-        )
-    }
 }
 
 private fun changeOf(quote: Quote): Double =

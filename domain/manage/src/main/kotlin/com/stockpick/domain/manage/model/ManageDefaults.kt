@@ -27,7 +27,7 @@ object ManageDefaults {
             id = STRATEGY_SCORE_FACTOR,
             category = StrategyCategory.SCORE,
             name = "四因子加权",
-            params = mapOf("成功率" to "40", "延迟" to "37", "新鲜度" to "13", "稳定性" to "10"),
+            params = SCORE_WEIGHTS,
             builtIn = true,
         ),
         StrategyItem(
@@ -48,6 +48,14 @@ object ManageDefaults {
 
     fun snapshot(): ManageSnapshot = ManageSnapshot(pools = pools(), strategies = strategies())
 
+    /** 个股四因子权重（与管理页「四因子加权」一一对应，改这里会同步改默认值）。 */
+    val SCORE_WEIGHTS: Map<String, String> = linkedMapOf(
+        "趋势" to "35",
+        "动量" to "25",
+        "量能" to "20",
+        "位置" to "20",
+    )
+
     /**
      * 补齐内置项：只补缺失的 id，已存在的内置项以用户配置为准。
      * 早前实现是「默认项 + 非内置项」，会把用户对内置策略的停用、改参覆盖回默认，已修正。
@@ -57,8 +65,18 @@ object ManageDefaults {
         val missingStrategies = strategies().filter { def -> snapshot.strategies.none { it.id == def.id } }
         return snapshot.copy(
             pools = snapshot.pools + missingPools,
-            strategies = snapshot.strategies + missingStrategies,
+            strategies = (snapshot.strategies + missingStrategies).map(::migrateScore),
         )
+    }
+
+    /**
+     * 旧版「四因子加权」的键是数据源质量权重（成功率/延迟/新鲜度/稳定性），
+     * 与个股打分无关；发现这种旧档就换成真正的四因子权重，避免管理页显示一套、引擎用另一套。
+     */
+    private fun migrateScore(item: StrategyItem): StrategyItem {
+        if (item.id != STRATEGY_SCORE_FACTOR) return item
+        if (item.params.keys.any { it in SCORE_WEIGHTS.keys }) return item
+        return item.copy(params = SCORE_WEIGHTS)
     }
 
     /** 最后兜底：保证内存态的默认池顺序稳定，排序后 UI 不会跳。 */

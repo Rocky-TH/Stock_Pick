@@ -3,6 +3,7 @@ package com.stockpick.data.manage.store
 import com.stockpick.core.common.AppError
 import com.stockpick.core.common.Outcome
 import com.stockpick.domain.manage.model.CustomSourceSpec
+import com.stockpick.domain.manage.model.Holding
 import com.stockpick.domain.manage.model.ManageSnapshot
 import com.stockpick.domain.manage.model.PoolKind
 import com.stockpick.core.model.SourceProtocol
@@ -36,7 +37,7 @@ class JsonManageStore(
         if (!file.exists()) return@withContext null
         runCatching {
             val dto = json.decodeFromString<ManageFileDto>(file.readText())
-            dto.takeIf { it.version == VERSION }?.toDomain()
+            dto.takeIf { it.version in LEGACY_FILE_VERSION..FILE_VERSION }?.toDomain()
         }.getOrNull()
     }
 
@@ -70,22 +71,26 @@ class JsonManageStore(
         const val FILE_NAME = "manage.json"
 
         fun create(file: File): JsonManageStore = JsonManageStore(file)
-
-        private const val VERSION = 1
     }
 }
 
+/** v1 没有持仓字段，读入时按空持仓处理；v2 起带 holdings。 */
+private const val FILE_VERSION = 2
+private const val LEGACY_FILE_VERSION = 1
+
 @Serializable
 private data class ManageFileDto(
-    val version: Int = 1,
+    val version: Int = FILE_VERSION,
     val source: SourceDto = SourceDto(),
     val pools: List<PoolDto> = emptyList(),
     val strategies: List<StrategyDto> = emptyList(),
+    val holdings: List<HoldingDto> = emptyList(),
 ) {
     fun toDomain(): ManageSnapshot = ManageSnapshot(
         source = source.toDomain(),
         pools = pools.map { it.toDomain() },
         strategies = strategies.map { it.toDomain() },
+        holdings = holdings.mapNotNull { it.toDomain() },
     )
 
     companion object {
@@ -93,7 +98,21 @@ private data class ManageFileDto(
             source = SourceDto.from(snapshot.source),
             pools = snapshot.pools.map { PoolDto.from(it) },
             strategies = snapshot.strategies.map { StrategyDto.from(it) },
+            holdings = snapshot.holdings.map { HoldingDto.from(it) },
         )
+    }
+}
+
+@Serializable
+private data class HoldingDto(
+    val symbol: String,
+    val cost: Double,
+    val openedAt: Long,
+) {
+    fun toDomain(): Holding? = runCatching { Holding(symbol, cost, openedAt) }.getOrNull()
+
+    companion object {
+        fun from(holding: Holding): HoldingDto = HoldingDto(holding.symbol, holding.costPrice, holding.openedAt)
     }
 }
 

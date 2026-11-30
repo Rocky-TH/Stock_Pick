@@ -31,18 +31,22 @@ object RuleEvaluator {
     }
 
     /**
-     * 止损/止盈：以 `holdingDays` 前的收盘价作为模拟成本，
+     * 止损/止盈：有真实持仓成本就用它，没有才退化为 `holdingDays` 前的收盘价模拟成本。
      * 返回命中的卖出信号（可能为空，也可能同时命中）。
      */
-    fun sellHits(bars: List<DailyBar>, rules: SellRules): List<SignalTag> {
+    fun sellHits(bars: List<DailyBar>, rules: SellRules, costPrice: Double? = null): List<SignalTag> {
         if (!rules.enabled || bars.size < MIN_SELL_BARS) return emptyList()
-        val index = bars.size - rules.holdingDays - 1
-        val cost = bars[index.coerceAtLeast(0)].close
+        val cost = costPrice?.takeIf { it > 0.0 } ?: simulatedCost(bars, rules)
         val close = bars.last().close
         val pnl = Indicators.changeRatio(close, cost) * PERCENT
         val tags = mutableListOf<SignalTag>()
         if (pnl <= -rules.stopLossPct) tags += SignalTag.SELL_STOP
         if (pnl >= rules.takeProfitPct) tags += SignalTag.SELL_TAKE
         return tags
+    }
+
+    private fun simulatedCost(bars: List<DailyBar>, rules: SellRules): Double {
+        val index = bars.size - rules.holdingDays - 1
+        return bars[index.coerceAtLeast(0)].close
     }
 }

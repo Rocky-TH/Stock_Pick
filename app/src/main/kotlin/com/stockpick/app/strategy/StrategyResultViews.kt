@@ -8,18 +8,16 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stockpick.core.designsystem.StockColors
@@ -32,8 +30,9 @@ private const val HEADER_FONT = 11
 private const val PRICE_FONT = 14
 private const val SIGNAL_FONT = 10
 private const val SIGNAL_LINES = 2
-private const val LABEL_WIDTH = 120
 private const val PERCENT = 100.0
+private const val SCORE_STRONG = 80.0
+private const val SCORE_MID = 60.0
 private const val W_NAME = 1.5f
 private const val W_PRICE = 0.9f
 private const val W_SCORE = 0.7f
@@ -51,7 +50,7 @@ private val HEADER_NAME = CellStyle(W_NAME, HEADER_FONT)
 private val HEADER_CELL = CellStyle(W_PRICE, HEADER_FONT)
 
 @Composable
-internal fun StrategyHeaderRow() {
+internal fun StrategyHeaderRow(state: StrategyUiState) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -59,19 +58,19 @@ internal fun StrategyHeaderRow() {
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        HeaderCell("名称/代码", HEADER_NAME)
-        HeaderCell("现价", HEADER_CELL)
-        HeaderCell("涨跌", HEADER_CELL)
-        HeaderCell("得分", CellStyle(W_SCORE, HEADER_FONT))
-        HeaderCell("信号", CellStyle(W_SIGNAL, HEADER_FONT))
+        HeaderCell("名称/代码", HEADER_NAME, active = false)
+        HeaderCell("现价", HEADER_CELL, active = false)
+        HeaderCell("涨幅", HEADER_CELL, active = state.sort == ResultSort.CHANGE)
+        HeaderCell("得分", CellStyle(W_SCORE, HEADER_FONT), active = state.sort == ResultSort.SCORE)
+        HeaderCell("信号", CellStyle(W_SIGNAL, HEADER_FONT), active = false)
     }
 }
 
 @Composable
-private fun RowScope.HeaderCell(text: String, style: CellStyle) {
+private fun RowScope.HeaderCell(text: String, style: CellStyle, active: Boolean) {
     Text(
-        text = text,
-        color = StockColors.SubText,
+        text = if (active) "$text↓" else text,
+        color = if (active) StockColors.Accent else StockColors.SubText,
         fontSize = style.fontSize.sp,
         modifier = Modifier.weight(style.weight),
     )
@@ -87,6 +86,9 @@ internal fun StrategyResultList(state: StrategyUiState) {
         items(results, key = { it.code }) { result ->
             ResultRow(result, onClick = { state.openDetail(result) })
         }
+        if (state.hiddenCount > 0) {
+            item { HiddenHint(state.hiddenCount) }
+        }
     }
 }
 
@@ -97,6 +99,16 @@ private fun EmptyHint(firstRun: Boolean) {
         color = StockColors.SubText,
         fontSize = ROW_FONT.sp,
         modifier = Modifier.padding(16.dp),
+    )
+}
+
+@Composable
+private fun HiddenHint(count: Int) {
+    Text(
+        text = "仅显示前 $MAX_ROWS 条，其余 $count 条已省略；可切换「只看入选」缩小范围",
+        color = StockColors.SubText,
+        fontSize = HEADER_FONT.sp,
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
     )
 }
 
@@ -113,7 +125,7 @@ private fun ResultRow(result: StrategyResult, onClick: () -> Unit) {
         NameCell(result)
         CellText(money(result.last), priceColor(result.changePct), PRICE_STYLE)
         CellText(pctText(result.changePct), priceColor(result.changePct), CHANGE_STYLE)
-        CellText(String.format(Locale.CHINA, "%.0f", result.score), StockColors.Text, SCORE_STYLE)
+        CellText(String.format(Locale.CHINA, "%.0f", result.score), scoreColor(result.score), SCORE_STYLE)
         SignalText(result)
     }
     HorizontalDivider(
@@ -127,7 +139,15 @@ private fun ResultRow(result: StrategyResult, onClick: () -> Unit) {
 private fun RowScope.NameCell(result: StrategyResult) {
     Column(modifier = Modifier.weight(NAME_STYLE.weight)) {
         Text(result.name, color = StockColors.Text, fontSize = NAME_STYLE.fontSize.sp, maxLines = 1)
-        Text(result.code, color = StockColors.SubText, fontSize = HEADER_FONT.sp)
+        val sub = result.pnlPct?.let {
+            "持 @${money(result.costPrice ?: 0.0)} ${String.format(Locale.CHINA, "%+.1f%%", it)}"
+        } ?: result.code
+        Text(
+            text = sub,
+            color = if (result.costPrice != null) priceColor(result.pnlPct ?: 0.0) else StockColors.SubText,
+            fontSize = HEADER_FONT.sp,
+            maxLines = 1,
+        )
     }
 }
 
@@ -138,6 +158,7 @@ private fun RowScope.CellText(text: String, color: Color, style: CellStyle) {
         color = color,
         fontSize = style.fontSize.sp,
         fontFamily = FontFamily.Monospace,
+        fontWeight = if (style.weight == W_SCORE) FontWeight.SemiBold else FontWeight.Normal,
         modifier = Modifier.weight(style.weight),
     )
 }
@@ -153,6 +174,12 @@ private fun RowScope.SignalText(result: StrategyResult) {
     )
 }
 
+/** 高分红字、中等深色、偏弱灰字，扫一眼就能分出梯队。 */
+private fun scoreColor(score: Double): Color = when {
+    score >= SCORE_STRONG -> StockColors.Accent
+    score >= SCORE_MID -> StockColors.Text
+    else -> StockColors.SubText
+}
 
 /** 两位小数价格。 */
 internal fun money(value: Double): String = String.format(Locale.CHINA, "%.2f", value)

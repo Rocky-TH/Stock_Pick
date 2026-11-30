@@ -25,15 +25,30 @@ class TencentKlineSource(private val transport: QuoteTransport) : KlineSource {
             return Outcome.Failure(AppError.InvalidConfig("code", "非法代码：$code"))
         }
         val symbol = CodeCodec.toTencent(ref)
-        val url = "$BASE_URL?param=$symbol,day,,,$limit,qfq"
-        return when (val response = transport.get(url, HEADERS)) {
-            is Outcome.Failure -> response
-            is Outcome.Success -> KlineParser.parse(code, response.data.body) { body -> parseTencent(body, symbol) }
+        var lastError: AppError? = null
+        for (host in HOSTS) {
+            val url = "$host?param=$symbol,day,,,$limit,qfq"
+            when (val response = transport.get(url, HEADERS)) {
+                is Outcome.Success -> {
+                    val series = KlineParser.parse(code, response.data.body) { body -> parseTencent(body, symbol) }
+                    if (series is Outcome.Success) return series
+                    lastError = (series as Outcome.Failure).error
+                }
+                is Outcome.Failure -> lastError = response.error
+            }
         }
+        return Outcome.Failure(lastError ?: AppError.DataUnavailable(code, "kline: no host"))
     }
 
     companion object {
-        private const val BASE_URL = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
+        /**
+         * 同一接口的两个域名。实测 `web.ifzq.gtimg.cn` 会被部分网络出口直接回 HTTP 501，
+         * 而 `ifzq.gtimg.cn` 正常；反过来也有只通 `web.` 的网络，所以两个都试一遍。
+         */
+        private val HOSTS = listOf(
+            "https://ifzq.gtimg.cn/appstock/app/fqkline/get",
+            "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get",
+        )
         private val HEADERS = mapOf("User-Agent" to "Mozilla/5.0 (StockPick)")
 
         private const val F_OPEN = 1
@@ -98,6 +113,8 @@ class CachingKlineSource(
         return primaryResult ?: fallbackResult
             ?: Outcome.Failure(AppError.DataUnavailable(code, "kline: all sources failed"))
     }
+
+    override suspend fun flush() = cache.flush()
 
     companion object {
         const val CACHE_FILE = "kline.json"

@@ -38,8 +38,14 @@ object StrategyRulesBuilder {
         if (rules.sell.enabled) {
             parts += "止损${trim(rules.sell.stopLossPct)}%/止盈${trim(rules.sell.takeProfitPct)}%"
         }
-        return if (parts.isEmpty()) "全部策略已停用，仅打分" else parts.joinToString(" · ")
+        parts += "权重 ${weightText(rules.score)}"
+        return parts.joinToString(" · ")
     }
+
+    /** 四因子权重，管理页改了这里会同步变，便于核对"改参数是否真的生效"。 */
+    private fun weightText(score: ScoreRules): String =
+        "趋势${trim(score.trendWeight)}/动量${trim(score.momentumWeight)}" +
+            "/量能${trim(score.volumeWeight)}/位置${trim(score.positionWeight)}"
 
     private fun enabled(strategies: List<StrategyItem>, category: StrategyCategory): StrategyItem? =
         strategies.firstOrNull { it.category == category && it.enabled }
@@ -58,9 +64,13 @@ data class RunReport(
     val analyzed: Int,
     val failed: Int,
     val failureSample: String? = null,
-    val picked: Int,
+    /** 失败分类汇总，例如「网络 5087 · 日线不足 1」；只有一条原因时为空。 */
+    val failureBreakdown: String? = null,    val picked: Int,
     val elapsedMs: Long,
     val rulesText: String,
+    val poolName: String = "",
+    val heldCount: Int = 0,
+    val fullPool: Boolean = false,
 )
 
 /** 空结果/空池时的统一失败封装。 */

@@ -96,4 +96,37 @@ class KlineCacheTest {
         val cache = KlineCache(file)
         assertNull(cache.load("600519.SH", now = 1L, ttlMs = 5000L))
     }
+
+    @Test
+    fun `攒批写入只在 flush 后落盘`() {
+        val file = File(dir, "kline.json")
+        val cache = KlineCache(file)
+        cache.save(series(), fetchedAt = 1000L)
+        assertTrue(!file.exists())
+        cache.flush()
+        assertTrue(file.exists())
+        val reopened = KlineCache(file)
+        assertNotNull(reopened.load("600519.SH", now = 2000L, ttlMs = 5000L))
+    }
+
+    @Test
+    fun `超过容量时淘汰最旧条目`() {
+        val cache = KlineCache(File(dir, "kline.json"), capacity = 1)
+        cache.save(series(), fetchedAt = 1000L)
+        cache.save(series().copy(code = "000001.SZ"), fetchedAt = 2000L)
+        assertNull(cache.load("600519.SH", now = 3000L, ttlMs = 5000L))
+        assertNotNull(cache.load("000001.SZ", now = 3000L, ttlMs = 5000L))
+    }
+
+    @Test
+    fun `手写数字解析与标准解析一致`() {
+        val cases = listOf("1465.5", "-13.79", "0", "200000", "+8.07", ".5", "1465.", "", "abc", "12,3")
+        cases.forEach { raw ->
+            assertEquals(raw.toDoubleOrNull(), parseDoubleOrNull(raw), "double:$raw")
+        }
+        val longs = listOf("123456789", "-42", "0", "007", "", "12.5", "abc")
+        longs.forEach { raw ->
+            assertEquals(raw.toLongOrNull(), parseLongOrNull(raw), "long:$raw")
+        }
+    }
 }
