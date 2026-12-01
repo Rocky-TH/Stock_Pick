@@ -36,6 +36,7 @@ object FactorCalculator {
             .div(Indicators.averageVolume(bars, MID_MA).takeIf { it > 0.0 } ?: 1.0)
         val position = if (high > low) (close - low) / (high - low) else POSITION_MID
         val momentum = Indicators.changeRatio(close, bars[bars.size - MOMENTUM_LOOKBACK].close)
+        val drawdown = Indicators.changeRatio(close, high) * PERCENT
         return StrategyMetrics(
             ma5 = ma5,
             ma20 = ma20,
@@ -44,6 +45,8 @@ object FactorCalculator {
             position = position,
             momentum5 = momentum,
             trend = Indicators.changeRatio(close, ma20),
+            amount = bars.last().amount,
+            drawdownPct = drawdown,
         )
     }
 

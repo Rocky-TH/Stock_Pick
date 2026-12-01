@@ -220,3 +220,83 @@
   last_run: 2026-11-30
   last_result: 通过
   evidence: docs/preview-m5-szse.png
+
+- id: STC-STR-012
+  title: 日线缓存按代码落盘并统计命中与补抓
+  requirement: REQ-20261201-01
+  scenario: S-11、S-07
+  priority: P0
+  preconditions:
+    - 已清空 files/market/bars 目录
+  steps:
+    - 选股页选「A股」，数量 100，点运行
+    - 观察摘要里的「数据 自动补抓：缓存命中 X 只 · 补抓 Y 只」
+    - 等运行结束后查看 files/market/bars 目录与 index.json
+  expected:
+    - 首跑「缓存命中 0 · 补抓 101」
+    - 目录内出现 100 个 <code>.SH.json，单只约 8 KB，index.json 记录 lastDate 与 bytes
+    - 再次运行显示「缓存命中 99 · 补抓 2」（2 只为上次失败股重试）
+  automated: true
+  last_run: 2026-12-01
+  last_result: 通过
+  evidence: docs/preview-m6-cache-run1.png
+
+- id: STC-STR-013
+  title: 仅缓存离线跑零请求且结果与在线一致
+  requirement: REQ-20261201-01
+  scenario: S-11、S-07
+  priority: P0
+  preconditions:
+    - 同一批 100 只票已有缓存
+  steps:
+    - 勾选「仅缓存」，点运行
+    - 观察用时、命中数与失败原因
+    - 与上一次在线结果对比
+  expected:
+    - 用时 0.0x 秒级（实测 0.019~0.033s），全程无网络请求
+    - 摘要显示「数据 仅缓存：缓存命中 99 只 · 条件淘汰 N 只」
+    - 未覆盖的票记「数据：缓存未覆盖」，入选数与在线跑完全一致（「与上次一致：0 只变化」）
+  automated: false
+  last_run: 2026-12-01
+  last_result: 通过
+  evidence: docs/preview-m6-offline.png
+
+- id: STC-STR-014
+  title: 条件筛选生效并给出淘汰理由
+  requirement: REQ-20261201-01
+  scenario: S-05、S-07
+  priority: P0
+  preconditions:
+    - 策略页启用「条件筛选 → 成交额与量能」（成交额下限(亿)=1、量比下限=1.0）
+  steps:
+    - 选股页选「A股」，数量 100，运行
+    - 观察规则行与「条件淘汰」数
+    - 点开一只未入选的票看详情
+  expected:
+    - 规则行追加「筛选 成交额≥1亿/量比≥1」
+    - 摘要出现「条件淘汰 N 只」，入选数小于未启用筛选时的值
+    - 详情红字给出理由，如「条件筛选未通过：量比 0.8 < 1.0」，并显示成交额与 60 日回撤
+  automated: false
+  last_run: 2026-12-01
+  last_result: 通过
+  evidence: docs/preview-m6-detail-filtered.png
+
+- id: STC-STR-015
+  title: 缓存管理页统计与清空
+  requirement: REQ-20261201-01
+  scenario: S-14、S-11
+  priority: P1
+  preconditions:
+    - 已有 99 只缓存
+  steps:
+    - 我的 → 交易缓存，查看覆盖股票 / 最新交易日 / 占用空间 / 本次命中
+    - 点「清空缓存」并确认
+    - 回选股页勾「仅缓存」再跑
+  expected:
+    - 统计显示「覆盖股票 99 只、最新交易日 2026-12-01、占用 0.7 MB、命中 99 次·未命中 101 次」
+    - 清空需二次确认，确认后覆盖只数与占用归零
+    - 清空后离线跑全部记「缓存未覆盖」
+  automated: true
+  last_run: 2026-12-01
+  last_result: 通过
+  evidence: docs/preview-m6-cache-page.png

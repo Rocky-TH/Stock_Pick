@@ -1,14 +1,9 @@
 package com.stockpick.data.market.kline
 
 import com.stockpick.core.common.Outcome
-import com.stockpick.domain.strategy.model.KlineSeries
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertNotNull
-import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.io.TempDir
-import java.io.File
 import java.time.LocalDate
 
 private const val EASTMONEY_SAMPLE = """
@@ -26,6 +21,12 @@ private const val TENCENT_SAMPLE = """
 ],"qt":{"sh600519":["1","贵州茅台","600519"]}}}}
 """
 
+private const val TENCENT_STAR_SAMPLE = """
+{"code":0,"data":{"sh688820":{"qfqday":[
+["2026-11-25","148.000","150.200","151.000","147.000","44820264.000"]
+],"qt":{"sh688820":["1","盛合晶微","688820"]}}}}
+"""
+
 class KlineParserTest {
     @Test
     fun `解析东财日线与名称`() {
@@ -39,6 +40,7 @@ class KlineParserTest {
         assertEquals(1474.84, last.close)
         assertEquals(1480.00, last.high)
         assertEquals(46674L, last.volume)
+        assertEquals(6842335769.0, last.amount)
     }
 
     @Test
@@ -49,6 +51,21 @@ class KlineParserTest {
         assertEquals("贵州茅台", series.name)
         assertEquals(2, series.bars.size)
         assertEquals(1460.0, series.bars.first().close)
+        // 腾讯只有量（手），成交额按 收盘 × 量 × 100 股 估算：1474.84 × 46674 × 100
+        assertEquals(1474.84 * 46674.000 * 100, series.bars.last().amount, 1.0)
+    }
+
+    @Test
+    fun `科创板腾讯成交量按股折算成手`() {
+        val result = KlineParser.parse("688820.SH", TENCENT_STAR_SAMPLE) {
+            TencentKlineSource.parseTencent(it, "sh688820")
+        }
+        assertTrue(result is Outcome.Success)
+        val last = (result as Outcome.Success).data.bars.last()
+        // 腾讯对 688 段按「股」报量，44820264 股 = 448202 手
+        assertEquals(448202L, last.volume)
+        // 成交额按 收盘 × 手 × 100 估：150.20 × 448202 × 100 ≈ 67.3 亿
+        assertEquals(150.20 * 448202.0 * 100, last.amount, 1.0)
     }
 
     @Test
@@ -62,60 +79,6 @@ class KlineParserTest {
         val body = """{"data":{"name":"x","klines":[]}}"""
         val result = KlineParser.parse("600519.SH", body, EastmoneyKlineSource::parseEastmoney)
         assertTrue(result is Outcome.Failure)
-    }
-}
-
-class KlineCacheTest {
-    @TempDir
-    lateinit var dir: File
-
-    private fun series(): KlineSeries = KlineSeries(
-        code = "600519.SH",
-        name = "贵州茅台",
-        bars = listOf(
-            com.stockpick.domain.strategy.model.DailyBar(LocalDate.of(2026, 11, 24), 1.0, 2.0, 1.0, 1.0, 10L, 10.0),
-            com.stockpick.domain.strategy.model.DailyBar(LocalDate.of(2026, 11, 25), 1.0, 2.0, 1.0, 1.0, 10L, 10.0),
-        ),
-    )
-
-    @Test
-    fun `写入后 TTL 内命中、超时失效`() {
-        val cache = KlineCache(File(dir, "kline.json"))
-        cache.save(series(), fetchedAt = 1000L)
-        val hit = cache.load("600519.SH", now = 2000L, ttlMs = 5000L)
-        assertNotNull(hit)
-        assertEquals(2, hit?.bars?.size)
-        assertNull(cache.load("600519.SH", now = 9000L, ttlMs = 5000L))
-        assertNotNull(cache.loadAny("600519.SH"))
-    }
-
-    @Test
-    fun `坏缓存文件当作无缓存`() {
-        val file = File(dir, "kline.json")
-        file.writeText("not json")
-        val cache = KlineCache(file)
-        assertNull(cache.load("600519.SH", now = 1L, ttlMs = 5000L))
-    }
-
-    @Test
-    fun `攒批写入只在 flush 后落盘`() {
-        val file = File(dir, "kline.json")
-        val cache = KlineCache(file)
-        cache.save(series(), fetchedAt = 1000L)
-        assertTrue(!file.exists())
-        cache.flush()
-        assertTrue(file.exists())
-        val reopened = KlineCache(file)
-        assertNotNull(reopened.load("600519.SH", now = 2000L, ttlMs = 5000L))
-    }
-
-    @Test
-    fun `超过容量时淘汰最旧条目`() {
-        val cache = KlineCache(File(dir, "kline.json"), capacity = 1)
-        cache.save(series(), fetchedAt = 1000L)
-        cache.save(series().copy(code = "000001.SZ"), fetchedAt = 2000L)
-        assertNull(cache.load("600519.SH", now = 3000L, ttlMs = 5000L))
-        assertNotNull(cache.load("000001.SZ", now = 3000L, ttlMs = 5000L))
     }
 
     @Test

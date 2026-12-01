@@ -39,6 +39,7 @@ internal fun StrategyDetailDialog(
             signals = result.signals,
             costPrice = result.costPrice,
             pnlPct = result.pnlPct,
+            filterNote = result.filterNote,
         ),
         onDismiss = onDismiss,
     )

@@ -75,7 +75,7 @@ object MarketModule {
         file = File(File(context.filesDir, "market"), EastmoneyUniverse.CACHE_FILE),
     )
 
-    /** 历史日线：腾讯优先、东财兜底，6 小时缓存，专用宽松超时通道。 */
+    /** 历史日线 + 交易数据缓存：腾讯优先、东财兜底，按代码落盘，全池也能留在盘上。 */
     @Provides
     @Singleton
     fun klineSource(
@@ -85,7 +85,7 @@ object MarketModule {
         return CachingKlineSource(
             primary = TencentKlineSource(transport),
             fallback = EastmoneyKlineSource(transport),
-            cache = KlineCache(File(File(context.filesDir, "market"), CachingKlineSource.CACHE_FILE)),
+            cache = KlineCache(File(File(context.filesDir, "market"), CachingKlineSource.CACHE_DIR)),
         )
     }
 

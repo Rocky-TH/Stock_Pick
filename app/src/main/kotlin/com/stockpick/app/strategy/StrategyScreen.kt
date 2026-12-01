@@ -31,6 +31,7 @@ enum class ResultSort(val label: String) {
 }
 
 /** 选股页的全部可变状态；不引 ViewModel，页面重建时随 remember 一起销毁。 */
+@Suppress("TooManyFunctions") // 页面状态：选择项、开关、运行、对比、行可见性都挂在这一个状态类上
 class StrategyUiState(
     private val runner: StrategyRunner,
     private val history: RunHistoryStore,
@@ -62,6 +63,8 @@ class StrategyUiState(
         private set
     var diff by mutableStateOf<RunDiff?>(null)
         private set
+    var offline by mutableStateOf(false)
+        private set
 
     suspend fun load() {
         previous = history.load()
@@ -85,6 +88,11 @@ class StrategyUiState(
         onlyPicked = !onlyPicked
     }
 
+    /** 「仅用缓存」：不发行情请求，只跑本地已缓存的日线，适合通道被限流时复盘。 */
+    fun toggleOffline() {
+        if (!running) offline = !offline
+    }
+
     fun openDetail(result: StrategyResult) {
         detail = result
     }
@@ -105,7 +113,7 @@ class StrategyUiState(
         done = 0
         total = 0
         scope.launch {
-            val outcome = runner.run(poolId, limit) { progress, count ->
+            val outcome = runner.run(poolId, limit, offline) { progress, count ->
                 done = progress
                 total = count
             }

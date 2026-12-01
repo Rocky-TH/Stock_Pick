@@ -4,6 +4,7 @@ import com.stockpick.core.common.Outcome
 import com.stockpick.domain.manage.model.StrategyCategory
 import com.stockpick.domain.manage.model.StrategyItem
 import com.stockpick.domain.strategy.model.BuyRules
+import com.stockpick.domain.strategy.model.FilterRules
 import com.stockpick.domain.strategy.model.PickRules
 import com.stockpick.domain.strategy.model.RuleParams
 import com.stockpick.domain.strategy.model.ScoreRules
@@ -17,11 +18,13 @@ import com.stockpick.domain.strategy.model.StrategyRules
 object StrategyRulesBuilder {
     fun from(strategies: List<StrategyItem>): StrategyRules {
         val pick = enabled(strategies, StrategyCategory.PICK)
+        val filter = enabled(strategies, StrategyCategory.FILTER)
         val score = enabled(strategies, StrategyCategory.SCORE)
         val buy = enabled(strategies, StrategyCategory.BUY)
         val sell = enabled(strategies, StrategyCategory.SELL)
         return StrategyRules(
             pick = pick?.let { RuleParams.pick(it.params) } ?: PickRules(enabled = false),
+            filter = filter?.let { RuleParams.filter(it.params) } ?: FilterRules(enabled = false),
             score = score?.let { RuleParams.score(it.params) } ?: ScoreRules(),
             buy = buy?.let { RuleParams.buy(it.params) } ?: BuyRules(enabled = false),
             sell = sell?.let { RuleParams.sell(it.params) } ?: SellRules(enabled = false),
@@ -34,12 +37,28 @@ object StrategyRulesBuilder {
         if (rules.pick.enabled) {
             parts += "选股 ${rules.pick.period}日突破${trim(rules.pick.breakoutPct)}%"
         }
+        filterText(rules.filter)?.let(parts::add)
         if (rules.buy.enabled) parts += "回踩${trim(rules.buy.pullbackPct)}%"
         if (rules.sell.enabled) {
             parts += "止损${trim(rules.sell.stopLossPct)}%/止盈${trim(rules.sell.takeProfitPct)}%"
         }
         parts += "权重 ${weightText(rules.score)}"
         return parts.joinToString(" · ")
+    }
+
+    /** 条件筛选摘要：只列真正启用的条件，让用户一眼看出"是哪几条把票筛掉的"。 */
+    private fun filterText(filter: FilterRules): String? {
+        if (!filter.enabled || !filter.anyCondition) return null
+        val parts = buildList {
+            if (filter.minAmount > 0) add("成交额≥${trim(filter.minAmount / YI)}亿")
+            if (filter.maxAmount > 0) add("成交额≤${trim(filter.maxAmount / YI)}亿")
+            filter.minChangePct?.let { add("涨幅≥${trim(it)}%") }
+            filter.maxChangePct?.let { add("涨幅≤${trim(it)}%") }
+            if (filter.minVolRatio > 0) add("量比≥${trim(filter.minVolRatio)}")
+            if (filter.maxDrawdownPct > 0) add("回撤≤${trim(filter.maxDrawdownPct)}%")
+            if (filter.requireBull) add("均线多头")
+        }
+        return "筛选 ${parts.joinToString("/")}"
     }
 
     /** 四因子权重，管理页改了这里会同步变，便于核对"改参数是否真的生效"。 */
@@ -53,6 +72,9 @@ object StrategyRulesBuilder {
     private fun trim(value: Double): String =
         if (value % 1.0 == 0.0) value.toInt().toString() else value.toString()
 
+    /** 1 亿 = 1e8 元，管理页按"亿"填成交额。 */
+    private const val YI = 100_000_000.0
+
     /** 供失败提示使用：策略一条都没启用时提醒用户先开策略。 */
     fun hasAnyEnabled(strategies: List<StrategyItem>): Boolean =
         strategies.any { it.enabled && it.category != StrategyCategory.SCORE }
@@ -65,12 +87,21 @@ data class RunReport(
     val failed: Int,
     val failureSample: String? = null,
     /** 失败分类汇总，例如「网络 5087 · 日线不足 1」；只有一条原因时为空。 */
-    val failureBreakdown: String? = null,    val picked: Int,
+    val failureBreakdown: String? = null,
+    val picked: Int,
     val elapsedMs: Long,
     val rulesText: String,
     val poolName: String = "",
     val heldCount: Int = 0,
     val fullPool: Boolean = false,
+    /** 被条件筛选淘汰的只数（不满足成交额/量比/回撤等条件）。 */
+    val filtered: Int = 0,
+    /** 本次命中本地缓存的只数。 */
+    val cacheHits: Int = 0,
+    /** 本次走网络补抓的只数。 */
+    val fetched: Int = 0,
+    /** 是否「仅用缓存」模式跑的：不发请求，未覆盖的票直接计入失败。 */
+    val offline: Boolean = false,
 )
 
 /** 空结果/空池时的统一失败封装。 */

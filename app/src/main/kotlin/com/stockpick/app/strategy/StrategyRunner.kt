@@ -9,6 +9,7 @@ import com.stockpick.domain.market.spi.StockUniverse
 import com.stockpick.domain.market.spi.UniverseEntry
 import com.stockpick.domain.market.spi.UniverseScope
 import com.stockpick.domain.strategy.engine.StrategyEngine
+import com.stockpick.domain.strategy.model.CacheStats
 import com.stockpick.domain.strategy.model.DailyBar
 import com.stockpick.domain.strategy.model.KlineSeries
 import com.stockpick.domain.strategy.model.StrategyResult
@@ -31,6 +32,7 @@ import java.util.concurrent.atomic.AtomicReference
  *
  * 并发 6 路：日线单只约 100~300 ms，100 只十几秒；命中缓存后接近瞬时。
  */
+@Suppress("TooManyFunctions") // 运行器：入口、缓存、池解析、逐只分析、失败归类，拆开会把共享状态带散
 class StrategyRunner(
     private val repository: ManageRepository,
     private val universe: StockUniverse,
@@ -42,8 +44,15 @@ class StrategyRunner(
 
     /**
      * 跑一批选股。[limit] 为 0 表示跑整池（全 A 约 5565 只），否则钳在 10..200。
+     * [offline] 为 true 时只用本地缓存日线，不发任何行情请求（缓存没覆盖的票计入失败）。
      */
-    suspend fun run(poolId: String, limit: Int, onProgress: (Int, Int) -> Unit): Outcome<RunReport> {
+    @Suppress("LongParameterList") // 入口签名固定：池、条数、是否离线、进度回调
+    suspend fun run(
+        poolId: String,
+        limit: Int,
+        offline: Boolean = false,
+        onProgress: (Int, Int) -> Unit,
+    ): Outcome<RunReport> {
         val snapshot = repository.state.value
         val pool = snapshot.pools.firstOrNull { it.id == poolId }
             ?: return Outcome.Failure(AppError.InvalidConfig("pool", "股票池不存在：$poolId"))
@@ -56,10 +65,12 @@ class StrategyRunner(
         }
         val rules = StrategyRulesBuilder.from(snapshot.strategies)
         val costs = snapshot.holdings.associate { it.symbol to it.costPrice }
+        val before = klines.stats()
         val startedAt = clock()
         val ctx = AnalyzeContext(rules, costs)
-        val results = analyzeAll(entries, ctx, onProgress)
+        val results = analyzeAll(entries, ctx, offline, onProgress)
         klines.flush()
+        val after = klines.stats()
         return Outcome.Success(
             RunReport(
                 results = StrategyEngine.rank(results).stripStrategyBars(),
@@ -73,8 +84,21 @@ class StrategyRunner(
                 poolName = pool.name,
                 heldCount = results.count { it.costPrice != null },
                 fullPool = limit <= 0,
+                filtered = results.count { it.filterNote != null },
+                cacheHits = (after.hits - before.hits).coerceAtLeast(0),
+                fetched = (after.misses - before.misses).coerceAtLeast(0),
+                offline = offline,
             ),
         )
+    }
+
+    /** 缓存统计：覆盖只数、最新交易日、占用字节，给管理页的缓存卡片用。 */
+    fun cacheStats(): CacheStats = klines.stats()
+
+    /** 清空本地日线缓存。 */
+    suspend fun clearCache() {
+        klines.clearCache()
+        klines.flush()
     }
 
     /** 详情页按需补日线：命中缓存后是毫秒级，不必把 5565 只的 K 线全留在内存里。 */
@@ -85,27 +109,38 @@ class StrategyRunner(
         if (limit <= 0) this else take(limit.coerceIn(MIN_LIMIT, MAX_LIMIT))
 
     /** 并发跑完整批，进度回调只在完成一只时触发一次。 */
+    @Suppress("LongParameterList") // 内部编排：入口、上下文、离线开关、进度回调
     private suspend fun analyzeAll(
         entries: List<UniverseEntry>,
         ctx: AnalyzeContext,
+        offline: Boolean,
         onProgress: (Int, Int) -> Unit,
     ): List<StrategyResult> = coroutineScope {
         val gate = Semaphore(parallel)
         val done = AtomicInteger(0)
         entries.map { entry ->
             async(Dispatchers.IO) {
-                gate.withPermit { analyze(entry, ctx) }.also {
+                gate.withPermit { analyze(entry, ctx, offline) }.also {
                     onProgress(done.incrementAndGet(), entries.size)
                 }
             }
         }.awaitAll().filterNotNull()
     }
 
-    /** 单只：取日线 → 计算；数据不足/网络失败只计入失败数，不中断整批。 */
-    private suspend fun analyze(entry: UniverseEntry, ctx: AnalyzeContext): StrategyResult? {
-        val series = when (val outcome = fetchWithRetry(entry.symbol)) {
-            is Outcome.Failure -> return ctx.fail(outcome.error)
-            is Outcome.Success -> outcome.data
+    /**
+     * 单只：取日线 → 计算；数据不足/网络失败只计入失败数，不中断整批。
+     */
+    @Suppress("LongParameterList") // 单只分析：标的、批量上下文、离线开关
+    private suspend fun analyze(entry: UniverseEntry, ctx: AnalyzeContext, offline: Boolean): StrategyResult? {
+        val series = if (offline) {
+            klines.cachedOnly(entry.symbol) ?: return ctx.fail(
+                AppError.DataUnavailable(entry.symbol, "缓存未覆盖"),
+            )
+        } else {
+            when (val outcome = fetchWithRetry(entry.symbol)) {
+                is Outcome.Failure -> return ctx.fail(outcome.error)
+                is Outcome.Success -> outcome.data
+            }
         }
         val named = KlineSeries(entry.symbol, entry.name.ifBlank { series.name }, series.bars)
         return when (val evaluated = StrategyEngine.evaluate(named, ctx.rules, ctx.costs[entry.symbol])) {

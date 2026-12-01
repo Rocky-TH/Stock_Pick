@@ -34,6 +34,7 @@ enum class ManageTab(val label: String) {
     SOURCE("数据源"),
     POOL("股票池"),
     STRATEGY("策略"),
+    CACHE("缓存"),
 }
 
 /** 提示自动消失，避免"已保存"字样一直挂在页面上。 */
@@ -67,6 +68,7 @@ fun ManagerScreen(route: ManagerRoute, modifier: Modifier = Modifier) {
             ctx.transport,
             ctx.universe,
             ctx.credentials,
+            ctx.klines,
             Messenger(onError = { error = it }, onNotice = { notice = it }),
         )
     }
@@ -95,6 +97,7 @@ fun ManagerScreen(route: ManagerRoute, modifier: Modifier = Modifier) {
                     ManageTab.SOURCE -> SourceTab(bound, snapshot)
                     ManageTab.POOL -> PoolTab(bound, snapshot)
                     ManageTab.STRATEGY -> StrategyTab(bound, snapshot)
+                    ManageTab.CACHE -> CacheTab(bound)
                 }
             }
         }

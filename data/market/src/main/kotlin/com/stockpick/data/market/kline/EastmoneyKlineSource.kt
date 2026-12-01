@@ -12,11 +12,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.Serializable
-import java.io.File
-import java.nio.file.AtomicMoveNotSupportedException
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.time.LocalDate
 
 /**
@@ -86,6 +81,8 @@ internal data class KlineColumns(
     val low: Int,
     val volume: Int,
     val amount: Int,
+    /** 成交量原始单位是否为「股」：科创板（688/689）与北交所按股报，其余按手报。 */
+    val volumeInShares: Boolean = false,
 )
 
 /** 通用 CSV 行解析：按固定列位取价量，坏行返回 null。 */
@@ -97,10 +94,23 @@ internal fun parseRow(line: String, columns: KlineColumns): DailyBar? {
     val close = parseDoubleOrNull(parts[columns.close]) ?: return null
     val high = parseDoubleOrNull(parts[columns.high]) ?: return null
     val low = parseDoubleOrNull(parts[columns.low]) ?: return null
-    val volume = parseLongOrNull(parts[columns.volume]) ?: 0L
-    val amount = parts.getOrNull(columns.amount)?.let(::parseDoubleOrNull) ?: 0.0
+    val rawVolume = parseVolumeOrNull(parts[columns.volume]) ?: 0L
+    // 统一折算成「手」：科创板与北交所报文按股给量，1 手 = 100 股。
+    val volume = if (columns.volumeInShares) rawVolume / LOT_SIZE else rawVolume
+    val amount = if (columns.amount == columns.volume) {
+        // 腾讯报文只有量，没有成交额：用 收盘价 × 成交量(手) × 100 股/手 估算，供成交额条件使用。
+        close * volume * LOT_SHARES
+    } else {
+        parts.getOrNull(columns.amount)?.let(::parseDoubleOrNull) ?: 0.0
+    }
     return DailyBar(date, open, high, low, close, volume, amount)
 }
+
+/** 一手 = 100 股；腾讯只有成交量时用它把"手"折算成"元"。 */
+private const val LOT_SHARES = 100.0
+
+/** 一手对应的股数（Long 版，用于把"股"折回"手"）。 */
+internal const val LOT_SIZE = 100L
 
 /**
  * 手写十进制解析，替掉 `String.toDoubleOrNull`。
@@ -131,8 +141,7 @@ internal fun parseDoubleOrNull(raw: String): Double? {
     return if (negative) -value else value
 }
 
-internal fun parseLongOrNull(raw: String): Long? {
-    var i = 0
+internal fun parseLongOrNull(raw: String): Long? {    var i = 0
     var negative = false
     if (raw.startsWith('-')) { negative = true; i = 1 } else if (raw.startsWith('+')) i = 1
     if (i >= raw.length) return null
@@ -144,6 +153,13 @@ internal fun parseLongOrNull(raw: String): Long? {
 
 /** 十进制基数；单独命名是为了过 detekt 的 MagicNumber。 */
 private const val DECIMAL_BASE = 10
+
+/**
+ * 成交量：东财给整数（手），腾讯给 `46674.000` 这种带小数点的字符串。
+ * 只按整数解析会让腾讯源成交量恒为 0，量比与成交额条件全部失真。
+ */
+internal fun parseVolumeOrNull(raw: String): Long? =
+    parseLongOrNull(raw) ?: parseDoubleOrNull(raw)?.toLong()
 
 private fun Char.isDigitAscii(): Boolean = this in '0'..'9'
 
@@ -167,130 +183,4 @@ internal object KlineParser {
         return buildSeries(code, parsed)
     }
 }
-
-/**
- * 单文件缓存：`kline.json` = `{code: {fetchedAt, name, bars[]}}`，原子写。
- *
- * 批量运行（几百上千只）不能逐只重写整个文件：内容先进内存并标脏，
- * 由 [flush] 一次性落盘；条目超过 [capacity] 时按写入顺序淘汰最旧的，避免缓存无限膨胀。
- */
-class KlineCache(
-    private val file: File,
-    private val capacity: Int = DEFAULT_CAPACITY,
-) {
-    private val json = Json { ignoreUnknownKeys = true }
-    private val lock = Any()
-    private var loaded = false
-    private var dirty = false
-    private val entries = LinkedHashMap<String, SeriesDto>()
-
-    fun load(code: String, now: Long, ttlMs: Long): KlineSeries? = synchronized(lock) {
-        ensureLoaded()
-        val cached = entries[code] ?: return null
-        if (now - cached.fetchedAt > ttlMs) return null
-        toSeries(code, cached)
-    }
-
-    /** 不看 TTL 的兜底读取，只在网络失败时用。 */
-    fun loadAny(code: String): KlineSeries? = synchronized(lock) {
-        ensureLoaded()
-        entries[code]?.let { toSeries(code, it) }
-    }
-
-    fun save(series: KlineSeries, fetchedAt: Long) {
-        synchronized(lock) {
-            ensureLoaded()
-            entries.remove(series.code)
-            entries[series.code] = SeriesDto(
-                fetchedAt = fetchedAt,
-                name = series.name,
-                bars = series.bars.map {
-                    BarDto(it.date.toString(), it.open, it.close, it.high, it.low, it.volume, it.amount)
-                },
-            )
-            while (entries.size > capacity) entries.remove(entries.keys.first())
-            dirty = true
-        }
-    }
-
-    /** 落盘一次；没有新内容时直接返回，避免无谓写盘。 */
-    fun flush() {
-        synchronized(lock) {
-            if (!dirty) return
-            write()
-            dirty = false
-        }
-    }
-
-    private fun ensureLoaded() {
-        if (loaded) return
-        loaded = true
-        runCatching {
-            if (!file.isFile) return@runCatching
-            val dto = json.decodeFromString<CacheDto>(file.readText())
-            if (dto.version == VERSION) entries.putAll(dto.series)
-        }
-    }
-
-    private fun write() {
-        runCatching {
-            val parent = file.parentFile ?: return@runCatching
-            parent.mkdirs()
-            val tmp = File(parent, "${file.name}.tmp")
-            tmp.writeText(json.encodeToString(CacheDto.serializer(), CacheDto(series = entries.toMap())))
-            moveAtomically(tmp, file)
-        }
-    }
-
-    private fun toSeries(code: String, dto: SeriesDto): KlineSeries? {
-        val bars = dto.bars.mapNotNull { bar ->
-            val date = runCatching { LocalDate.parse(bar.d) }.getOrNull() ?: return@mapNotNull null
-            DailyBar(date, bar.o, bar.h, bar.l, bar.c, bar.v, bar.a)
-        }
-        if (bars.isEmpty()) return null
-        return KlineSeries(code = code, name = dto.name, bars = bars.sortedBy { it.date })
-    }
-
-    private fun moveAtomically(source: File, target: File) {
-        val options = arrayOf(StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-        try {
-            Files.move(source.toPath(), target.toPath(), *options)
-        } catch (_: AtomicMoveNotSupportedException) {
-            Files.move(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
-        }
-    }
-
-    @Serializable
-    private data class CacheDto(val version: Int = VERSION, val series: Map<String, SeriesDto> = emptyMap())
-
-    @Serializable
-    private data class SeriesDto(
-        val fetchedAt: Long,
-        val name: String? = null,
-        val bars: List<BarDto> = emptyList(),
-    )
-
-    @Serializable
-    private data class BarDto(
-        val d: String,
-        val o: Double,
-        val c: Double,
-        val h: Double,
-        val l: Double,
-        val v: Long,
-        val a: Double,
-    )
-
-    private companion object {
-        const val VERSION = 1
-
-        /**
-         * 内存只留最近 1000 只（约 9 万根），够 200 只日常跑与全池的滑动窗口；
-         * 全池 5565 只若全留在内存，模拟器会在中途 OOM（实机 865/5565 处 sig6 崩溃），
-         * 超出的按写入顺序淘汰，需要时回读磁盘缓存。
-         */
-        const val DEFAULT_CAPACITY = 1000
-    }
-}
-
 

@@ -3,7 +3,6 @@ package com.stockpick.domain.manage.model
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-
 /** 回归：merge 不能把用户对内置项（停用、改参）的修改覆盖回默认。 */
 class ManageDefaultsMergeTest {
 
@@ -14,11 +13,13 @@ class ManageDefaultsMergeTest {
     )
 
     @Test
-    fun `merge 补齐四个内置策略与两个内置池`() {
+    fun `merge 补齐五个内置策略与两个内置池`() {
         val merged = ManageDefaults.merge(emptySnapshot())
-        assertEquals(4, merged.strategies.size)
+        assertEquals(5, merged.strategies.size)
         assertEquals(2, merged.pools.size)
         assertTrue(merged.pools.all { it.builtIn })
+        // 条件筛选出厂默认关闭：不能一装好就悄悄把票筛没
+        assertTrue(merged.strategies.none { it.category == StrategyCategory.FILTER && it.enabled })
     }
 
     @Test

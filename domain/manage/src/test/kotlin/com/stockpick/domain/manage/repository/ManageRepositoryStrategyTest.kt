@@ -12,12 +12,13 @@ class ManageRepositoryStrategyTest {
     private fun repository(store: FakeManageStore = FakeManageStore()) = ManageRepository(store)
 
     @Test
-    fun `四类策略各有出厂示例`() = runTest {
+    fun `每类策略各有出厂示例`() = runTest {
         val repo = repository()
         repo.load()
         val categories = repo.state.value.strategies.map { it.category }.distinct().sorted()
         assertEquals(StrategyCategory.entries.sorted(), categories)
-        assertTrue(repo.state.value.strategies.all { it.enabled })
+        // 条件筛选出厂关闭，其余四类默认启用
+        assertTrue(repo.state.value.strategies.filter { it.category != StrategyCategory.FILTER }.all { it.enabled })
     }
 
     @Test

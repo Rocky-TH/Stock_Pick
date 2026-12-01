@@ -52,6 +52,8 @@ internal data class StockDetailData(
     val signals: List<SignalTag> = emptyList(),
     val costPrice: Double? = null,
     val pnlPct: Double? = null,
+    /** 条件筛选的淘汰理由；空表示没被条件筛掉。 */
+    val filterNote: String? = null,
 )
 
 private const val PERCENT = 100.0
@@ -206,6 +208,10 @@ private fun InfoGrid(data: StockDetailData) {
         pairs += "量比" to String.format(Locale.CHINA, "%.2f", metrics.volRatio)
         pairs += "5日动量" to String.format(Locale.CHINA, "%+.2f%%", metrics.momentum5 * PERCENT)
         pairs += "60日位置" to String.format(Locale.CHINA, "%.0f%%", metrics.position * PERCENT)
+        if (metrics.amount > 0.0) {
+            pairs += "成交额" to String.format(Locale.CHINA, "%.2f 亿", metrics.amount / YI)
+        }
+        pairs += "60日回撤" to String.format(Locale.CHINA, "%.1f%%", -metrics.drawdownPct)
     }
     Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
         pairs.chunked(PAIR_SIZE).forEach { row ->
@@ -234,4 +240,15 @@ private fun SignalLine(data: StockDetailData) {
         fontSize = LABEL_FONT.sp,
         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
     )
+    data.filterNote?.let { note ->
+        Text(
+            text = "条件筛选未通过：$note",
+            color = StockColors.Accent,
+            fontSize = LABEL_FONT.sp,
+            modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp),
+        )
+    }
 }
+
+/** 1 亿 = 1e8 元，成交额按亿展示。 */
+private const val YI = 100_000_000.0

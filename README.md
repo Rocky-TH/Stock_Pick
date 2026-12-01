@@ -6,10 +6,10 @@ A 股选股 Android App：接入行情平台获取准实时数据，用可配置
 
 ## 当前状态
 
-- 阶段：**M5 策略深化与界面 2.0 已完成并验证**（策略吃真实持仓成本、打分权重可编辑、支持整池跑并与上次结果对比；界面补齐持仓页、个人中心、日/周/月 K 线 + 成交量）
+- 阶段：**M6 交易数据缓存与条件筛选已完成并验证**（日线按代码落盘、缓存即策略输入、离线零请求可跑；策略新增「条件筛选」类别，按成交额/涨跌幅/量比/回撤/均线多头多条件取交集）
 - 代码：`gradle :app:assembleDebug test detekt` 在 JDK 17 + Android SDK 35 环境实跑通过，产物 `app/build/outputs/apk/debug/app-debug.apk`
-- 测试：136 条单元测试全绿（21 个测试类）；系统用例 32 条全部通过（`STC-BLD-001/002` + `STC-MKT-001`~`007` + `STC-MGT-001`~`012` + `STC-STR-001`~`011`），报告见 `tests/system/reports/STR-20261130-01-M5.md`
-- 文档：场景功能描述 v2.5、开发规范、8 份功能块详细设计、M1/M2/M3A/M3B/M4/M5 设计文档均已完成
+- 测试：146 条单元测试全绿（22 个测试类）；系统用例 36 条全部通过（`STC-BLD-001/002` + `STC-MKT-001`~`007` + `STC-MGT-001`~`012` + `STC-STR-001`~`015`），报告见 `tests/system/reports/STR-20261201-01-M6.md`
+- 文档：场景功能描述 v2.5、开发规范、8 份功能块详细设计、M1/M2/M3A/M3B/M4/M5/M6 设计文档均已完成
 
 ## 构建前置条件
 
@@ -55,9 +55,9 @@ gradle clean :app:assembleDebug test detekt
 debug 构建底部四个页签：**行情 / 选股 / 持仓 / 我的**（自检页降级为「我的 → 行情自检」里的整页入口，仅 debug 可见）。
 
 - 行情：自选行情（MyPool 为空时用 10 只默认自选），15s 刷新、涨红跌绿；持仓股带「持」标记与「持 @成本 +x.x%」；点开看日/周/月 K 线（含成交量与 MA5/20/60）。
-- 选股：选池 → 选数量（50/100/200/全池）→ 运行策略 → 入选数/用时/失败数/规则行/「较上次 新增 X · 掉出 Y」→ 结果表（得分↓ 或 涨幅↓ 排序，最多 300 行）→ 点行看详情。
+- 选股：选池 → 选数量（50/100/200/全池）→ 可勾「仅缓存」→ 运行策略 → 入选数/用时/失败数/规则行/「较上次 新增 X · 掉出 Y」→ 结果表（得分↓ 或 涨幅↓ 排序，最多 300 行）→ 点行看详情（含成交额、60 日回撤与被条件淘汰的理由）。
 - 持仓：建仓（代码 + 成本价）、改成本、删除；表头给出今日均涨跌与浮动盈亏，卖出规则直接用这里的成本判断止损止盈。
-- 我的：持仓/自选/启用策略/可用数据源四宫格 + 最近一次运行 + 数据源/股票池/策略参数/持仓管理入口 + 页尾范围免责声明（整页可滚动）。
+- 我的：持仓/自选/启用策略/可用数据源四宫格 + 最近一次运行 + 数据源/股票池/策略参数/持仓管理/交易缓存入口 + 页尾范围免责声明（整页可滚动）。
 - 行情自检（仅 debug）：一次 bootstrap + 每 15s 自动报价（可关）+ 立即重算，把选源结果、各源样本/成功率/p95、四项分项得分、报价与切换事件全部摊在屏幕上。
 
 ![自选行情](docs/preview-m5-quote.png)
@@ -124,6 +124,27 @@ App 顶层有两个入口：**行情自检/评分榜** 与 **管理中心**（�
 
 ![自选行情 K 线详情](docs/preview-quote-detail.png)
 
+## 交易缓存与条件筛选速览（M6）
+
+把日线从「每次现抓」变成「一次落盘、之后读盘」，并让策略能在缓存上做多条件取舍：
+
+- 缓存结构：`files/market/bars/<code>.json` 一票一文件 + `index.json` 索引，原子写；磁盘不限只数（全池 5565 只都能留），内存只保留最近 300 只（`LinkedHashMap` LRU），统计走索引不遍历文件。
+- 读取语义：`load(code, ttl=6h)` 命中即不再请求；`loadAny` 无视 TTL 直接读盘，供「仅缓存」模式与网络失败兜底。
+- 仅缓存模式：选股页勾「仅缓存」后完全离线，未覆盖的票记「缓存未覆盖」；实测同一批 100 只从 2.8s 降到 **0.02s**，零网络请求且结果与在线跑完全一致。
+- 条件筛选：策略页新增「条件筛选」分组，内置「成交额与量能」（`成交额下限(亿)=1`、`量比下限=1.0`，出厂不启用）；可选条件还有成交额上限、涨幅上下限、回撤上限、均线多头。全部条件与选股命中取交集，被淘汰的票在详情里红字给出理由（如「条件筛选未通过：量比 0.8 < 1.0」）。
+- 数据修正：腾讯成交量带小数（旧解析返回 0）、科创板与北交所按「股」报量（按手折算会虚高 100 倍）。现按板块把量统一折成「手」，成交额按 `收盘 × 手 × 100` 估算。
+- 缓存管理：管理中心新增「缓存」页签（我的 → 交易缓存），显示覆盖只数 / 最新交易日 / 占用空间 / 本次命中·未命中，可刷新统计与清空（二次确认）。
+
+![首次补抓](docs/preview-m6-cache-run1.png)
+
+![二次跑命中](docs/preview-m6-cache-run2.png)
+
+![仅缓存离线跑](docs/preview-m6-offline.png)
+
+![条件筛选策略](docs/preview-m6-strategy.png)
+
+![缓存管理页](docs/preview-m6-cache-page.png)
+
 ## 文档
 
 | 文档 | 路径 |
@@ -145,9 +166,11 @@ App 顶层有两个入口：**行情自检/评分榜** 与 **管理中心**（�
 | M3A 设计 | `docs/design/DS-20261127-01-M3A管理功能块.md` |
 | M3B 设计 | `docs/design/DS-20261127-02-M3B管理配置增强.md` |
 | M4 设计 | `docs/design/DS-20261129-01-M4策略执行块.md` |
+| M5 设计 | `docs/design/DS-20261130-01-M5策略深化与界面2.0.md` |
+| M6 设计 | `docs/design/DS-20261201-01-M6交易缓存与条件筛选.md` |
 | 界面截图 | `docs/preview-home-quote.png`（自选行情）<br>`docs/preview-quote-detail.png`（行情 K 线详情）<br>`docs/preview-pick-list.png`（选股结果）<br>`docs/preview-pick-detail.png`（个股详情）<br>`docs/preview-pick-only.png`（只看入选）<br>`docs/preview-market-debug.png`（行情自检）<br>`docs/preview-manage-source.png`（数据源页）<br>`docs/preview-manage-pool.png`（股票池）<br>`docs/preview-manage-strategy.png`（策略）<br>`docs/preview-market-custom.png`（自定义源接管报价）<br>`docs/preview-manage-source-json.png`（JSON 协议源）<br>`docs/preview-manage-cookie.png`（雪球凭证）<br>`docs/preview-manage-confirm.png`（删除确认） |
 | 系统测试用例库 | `tests/system/cases/INDEX.md` |
-| 系统测试报告 | `tests/system/reports/STR-20261129-01-M4.md`（M4）<br>`tests/system/reports/STR-20261127-02-M3B.md`（M3B）<br>`tests/system/reports/STR-20261127-01-M3A.md`（M3A）<br>`tests/system/reports/STR-20261125-01-M2R.md`（M2 修订）<br>`tests/system/reports/STR-20261123-01-M2.md`（M2）<br>`tests/system/reports/STR-20261121-01-M1.md`（M1） |
+| 系统测试报告 | `tests/system/reports/STR-20261201-01-M6.md`（M6）<br>`tests/system/reports/STR-20261130-01-M5.md`（M5）<br>`tests/system/reports/STR-20261129-01-M4.md`（M4）<br>`tests/system/reports/STR-20261127-02-M3B.md`（M3B）<br>`tests/system/reports/STR-20261127-01-M3A.md`（M3A）<br>`tests/system/reports/STR-20261125-01-M2R.md`（M2 修订）<br>`tests/system/reports/STR-20261123-01-M2.md`（M2）<br>`tests/system/reports/STR-20261121-01-M1.md`（M1） |
 
 ## 下一步
 

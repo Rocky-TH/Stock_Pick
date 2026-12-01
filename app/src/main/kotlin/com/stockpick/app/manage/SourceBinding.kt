@@ -9,20 +9,22 @@ import com.stockpick.domain.manage.repository.ManageRepository
 import com.stockpick.domain.market.router.SourceRouter
 import com.stockpick.domain.market.spi.QuoteTransport
 import com.stockpick.domain.market.spi.StockUniverse
+import com.stockpick.domain.strategy.spi.KlineSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /** 提示通道：错误走红色，保存成功走普通色，避免"已保存"也显示成报错。 */
 class Messenger(val onError: (String?) -> Unit, val onNotice: (String?) -> Unit)
 
-/** 管理页的共享依赖：仓储、路由器、传输层、成分清单、凭证存储，以及提示回调。 */
-@Suppress("LongParameterList") // 六个依赖都是管理页直接使用的门面，拆包只会增加一层转发
+/** 管理页的共享依赖：仓储、路由器、传输层、成分清单、凭证存储、日线缓存，以及提示回调。 */
+@Suppress("LongParameterList") // 七个依赖都是管理页直接使用的门面，拆包只会增加一层转发
 class ManagerContext(
     val repository: ManageRepository,
     val router: SourceRouter,
     val transport: QuoteTransport,
     val universe: StockUniverse,
     val credentials: XueqiuCookieStore,
+    val klines: KlineSource,
     val messenger: Messenger,
 )
 

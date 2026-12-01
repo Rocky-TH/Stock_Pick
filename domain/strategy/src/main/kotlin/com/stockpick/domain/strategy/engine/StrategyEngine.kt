@@ -33,20 +33,24 @@ object StrategyEngine {
             )
         }
         val close = bars.last().close
+        val changePct = Indicators.changeRatio(close, bars[bars.size - 2].close) * PERCENT
         val metrics = FactorCalculator.metrics(bars)
         val score = FactorCalculator.score(metrics, rules.score)
+        val filterNote = FilterEvaluator.reject(metrics, changePct, rules.filter)
         val signals = buildList {
             if (RuleEvaluator.pickPassed(metrics, close, rules.pick)) add(SignalTag.PICK)
             if (RuleEvaluator.buyHit(metrics, close, rules.buy)) add(SignalTag.BUY)
             addAll(RuleEvaluator.sellHits(bars, rules.sell, costPrice))
         }
-        val passed = if (rules.pick.enabled) SignalTag.PICK in signals else true
+        // 入选取「选股策略命中」与「条件筛选全过」的交集：两关都过才算入选。
+        val pickOk = if (rules.pick.enabled) SignalTag.PICK in signals else true
+        val passed = pickOk && filterNote == null
         return Outcome.Success(
             StrategyResult(
                 code = series.code,
                 name = series.name ?: series.code,
                 last = close,
-                changePct = Indicators.changeRatio(close, bars[bars.size - 2].close) * PERCENT,
+                changePct = changePct,
                 score = score,
                 passed = passed,
                 signals = signals,
@@ -54,6 +58,7 @@ object StrategyEngine {
                 bars = bars.takeLast(StrategyResult.CHART_BARS),
                 costPrice = costPrice,
                 pnlPct = costPrice?.takeIf { it > 0.0 }?.let { Indicators.changeRatio(close, it) * PERCENT },
+                filterNote = filterNote,
             ),
         )
     }

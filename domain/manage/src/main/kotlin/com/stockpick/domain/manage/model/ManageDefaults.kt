@@ -6,6 +6,7 @@ object ManageDefaults {
     const val POOL_SZSE = "pool-szse"
 
     const val STRATEGY_PICK_MA = "stg-pick-ma"
+    const val STRATEGY_FILTER_BASIC = "stg-filter-basic"
     const val STRATEGY_SCORE_FACTOR = "stg-score-factor"
     const val STRATEGY_BUY_PULLBACK = "stg-buy-pullback"
     const val STRATEGY_SELL_STOP = "stg-sell-stop"
@@ -21,6 +22,14 @@ object ManageDefaults {
             category = StrategyCategory.PICK,
             name = "均线突破",
             params = mapOf("周期" to "20", "突破幅度" to "3%"),
+            builtIn = true,
+        ),
+        StrategyItem(
+            id = STRATEGY_FILTER_BASIC,
+            category = StrategyCategory.FILTER,
+            name = "成交额与量能",
+            params = FILTER_PARAMS,
+            enabled = false,
             builtIn = true,
         ),
         StrategyItem(
@@ -48,8 +57,13 @@ object ManageDefaults {
 
     fun snapshot(): ManageSnapshot = ManageSnapshot(pools = pools(), strategies = strategies())
 
-    /** 个股四因子权重（与管理页「四因子加权」一一对应，改这里会同步改默认值）。 */
-    val SCORE_WEIGHTS: Map<String, String> = linkedMapOf(
+    /** 条件筛选的出厂参数：成交额 ≥ 1 亿、量比 ≥ 1.0；其余条件留 0（不启用）。 */
+    val FILTER_PARAMS: Map<String, String> = linkedMapOf(
+        "成交额下限(亿)" to "1",
+        "量比下限" to "1.0",
+    )
+
+    /** 个股四因子权重（与管理页「四因子加权」一一对应，改这里会同步改默认值）。 */    val SCORE_WEIGHTS: Map<String, String> = linkedMapOf(
         "趋势" to "35",
         "动量" to "25",
         "量能" to "20",

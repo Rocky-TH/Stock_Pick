@@ -38,6 +38,7 @@ data class StrategyRules(
     val score: ScoreRules = ScoreRules(),
     val buy: BuyRules = BuyRules(),
     val sell: SellRules = SellRules(),
+    val filter: FilterRules = FilterRules(),
 )
 
 /** 命中信号，UI 只按标签展示，不用自己拼文案。 */
@@ -57,6 +58,10 @@ data class StrategyMetrics(
     val position: Double,
     val momentum5: Double,
     val trend: Double,
+    /** 最后一根日线成交额（元）。 */
+    val amount: Double = 0.0,
+    /** 距 60 日最高收盘的回撤（%）。 */
+    val drawdownPct: Double = 0.0,
 )
 
 /**
@@ -64,6 +69,7 @@ data class StrategyMetrics(
  *
  * [bars] 只带最后 [CHART_BARS] 根日线，供详情页画 K 线；默认空列表，方便测试构造。
  * [costPrice] 非空表示这只票在持仓里，卖出信号按真实成本判定，[pnlPct] 即真实浮动盈亏。
+ * [filterNote] 非空表示被条件筛选淘汰，内容是不会写进排序的理由（如「成交额 0.8 亿 < 1.0 亿」）。
  */
 data class StrategyResult(
     val code: String,
@@ -77,6 +83,7 @@ data class StrategyResult(
     val bars: List<DailyBar> = emptyList(),
     val costPrice: Double? = null,
     val pnlPct: Double? = null,
+    val filterNote: String? = null,
 ) {
     companion object {
         const val CHART_BARS = 60

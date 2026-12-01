@@ -96,6 +96,13 @@ private fun RunControls(state: StrategyUiState, onRun: () -> Unit) {
             )
         }
         Spacer(Modifier.weight(1f))
+        FilterChip(
+            selected = state.offline,
+            onClick = { state.toggleOffline() },
+            label = { Text("仅缓存", fontSize = CHIP_FONT.sp) },
+            modifier = Modifier.padding(end = 6.dp),
+            colors = chipColors(),
+        )
         Button(
             onClick = onRun,
             enabled = !state.running && state.selectedPoolId != null,
@@ -128,12 +135,25 @@ internal fun StrategySummary(state: StrategyUiState) {
             modifier = Modifier.padding(top = 2.dp),
         )
         NoteLine(report.rulesText, StockColors.SubText)
+        CacheLine(report)
         DiffLine(state.diff)
         report.failureBreakdown?.let { NoteLine("失败分布：$it", StockColors.SubText) }
         report.failureSample?.let { NoteLine("失败原因：$it", StockColors.SubText) }
         ToggleRow(state)
     }
     HorizontalDivider(color = StockColors.Divider, thickness = THIN_DIVIDER.dp)
+}
+
+/** 缓存口径一行：告诉用户这次是从本地盘读的还是去外面补抓的。 */
+@Composable
+private fun CacheLine(report: RunReport) {
+    val mode = if (report.offline) "仅缓存" else "自动补抓"
+    val text = buildString {
+        append("数据 $mode：缓存命中 ${report.cacheHits} 只")
+        if (!report.offline) append(" · 补抓 ${report.fetched} 只")
+        if (report.filtered > 0) append(" · 条件淘汰 ${report.filtered} 只")
+    }
+    Text(text = text, color = StockColors.SubText, fontSize = NOTE_FONT.sp, modifier = Modifier.padding(top = 2.dp))
 }
 
 @Composable

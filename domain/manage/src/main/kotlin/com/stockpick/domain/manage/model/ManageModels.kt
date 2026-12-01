@@ -85,9 +85,10 @@ data class StockPool(
     }
 }
 
-/** 策略四大类：选股、打分、买入、卖出。 */
+/** 策略五大类：选股、条件筛选、打分、买入、卖出。 */
 enum class StrategyCategory(val label: String) {
     PICK("选股策略"),
+    FILTER("条件筛选"),
     SCORE("打分策略"),
     BUY("买入策略"),
     SELL("卖出策略"),

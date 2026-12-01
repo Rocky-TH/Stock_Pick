@@ -93,6 +93,7 @@ class MainActivity : ComponentActivity() {
                 transport = quoteTransport,
                 universe = stockUniverse,
                 credentials = cookieStore,
+                klines = klineSource,
                 messenger = Messenger({}, {}),
             )
         }

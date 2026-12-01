@@ -72,7 +72,21 @@ class TencentKlineSource(private val transport: QuoteTransport) : KlineSource {
             amount = F_VOLUME,
         )
 
+        /** 科创板 688/689 与北交所 43x/83x/87x 的成交量按「股」报，主板与创业板按「手」报。 */
+        internal fun columnsFor(symbol: String): KlineColumns {
+            val digits = symbol.filter(Char::isDigit)
+            val inShares = digits.startsWith(STAR_PREFIX) || digits.startsWith(BJ_43) ||
+                digits.startsWith(BJ_83) || digits.startsWith(BJ_87)
+            return COLUMNS.copy(volumeInShares = inShares)
+        }
+
+        private const val STAR_PREFIX = "68"
+        private const val BJ_43 = "43"
+        private const val BJ_83 = "83"
+        private const val BJ_87 = "87"
+
         internal fun parseTencent(body: String, symbol: String): ParsedKlines? {
+            val columns = columnsFor(symbol)
             return runCatching {
                 val data = Json.parseToJsonElement(body).jsonObject["data"] as? JsonObject
                     ?: return@runCatching null
@@ -83,7 +97,7 @@ class TencentKlineSource(private val transport: QuoteTransport) : KlineSource {
                 }
                 val name = (node["qt"]?.jsonObject?.get(symbol)?.jsonArray?.getOrNull(NAME_INDEX) as? JsonPrimitive)
                     ?.content
-                ParsedKlines(name, rows) { line -> parseRow(line, COLUMNS) }
+                ParsedKlines(name, rows) { line -> parseRow(line, columns) }
             }.getOrNull()
         }
     }
@@ -116,8 +130,16 @@ class CachingKlineSource(
 
     override suspend fun flush() = cache.flush()
 
+    override fun stats() = cache.stats()
+
+    override suspend fun clearCache() = cache.clear()
+
+    /** 只读盘：不看 TTL 也不用网络，「仅用缓存」跑整池靠它。 */
+    override suspend fun cachedOnly(code: String): KlineSeries? = cache.loadAny(code)
+
     companion object {
-        const val CACHE_FILE = "kline.json"
+        /** 缓存目录：`files/market/bars/`，一只票一个文件。 */
+        const val CACHE_DIR = "bars"
         const val TTL_MS = 6 * 60 * 60 * 1000L
     }
 }
