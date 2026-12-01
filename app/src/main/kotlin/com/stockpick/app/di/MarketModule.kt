@@ -12,11 +12,14 @@ import com.stockpick.data.market.kline.CachingKlineSource
 import com.stockpick.data.market.kline.EastmoneyKlineSource
 import com.stockpick.data.market.kline.KlineCache
 import com.stockpick.data.market.kline.TencentKlineSource
-import com.stockpick.data.market.profile.CachedProfileSource
+import com.stockpick.app.storage.StockDatabase
+import com.stockpick.data.market.profile.DbProfileSource
 import com.stockpick.data.market.profile.EastmoneyProfileSource
 import com.stockpick.data.market.profile.ProfileCache
-import com.stockpick.data.market.universe.EastmoneyUniverse
+import com.stockpick.data.market.universe.PersistentUniverse
 import com.stockpick.data.market.universe.SeedUniverse
+import com.stockpick.data.market.universe.UniverseCache
+import com.stockpick.data.market.universe.UniverseNetwork
 import com.stockpick.domain.market.spi.StockProfileSource
 import com.stockpick.domain.market.spi.UniverseEntry
 import com.stockpick.domain.strategy.spi.KlineSource
@@ -70,16 +73,29 @@ object MarketModule {
     fun healthStore(@ApplicationContext context: Context): SourceHealthStore =
         JsonSourceHealthStore.create(File(File(context.filesDir, "market"), JsonSourceHealthStore.FILE_NAME))
 
-    /** 股票池「搜索添加」的候选清单：东财全市场清单 → 新浪 → 出厂种子，12 小时本地缓存。 */
+    /** 股票数据的本地库：档案表 + 全 A 清单表，旧 JSON 缓存与出厂种子在首次打开时灌入。 */
+    @Provides
+    @Singleton
+    fun stockDatabase(@ApplicationContext context: Context): StockDatabase {
+        val market = File(context.filesDir, "market")
+        return StockDatabase(
+            context = context,
+            legacyProfiles = File(market, ProfileCache.FILE_NAME),
+            legacyUniverse = File(market, UniverseCache.FILE_NAME),
+            seed = readSeedUniverse(context),
+        )
+    }
+
+    /** 「搜索添加」的候选清单：先查本地库，库空才联网（东财 → 新浪 → 出厂种子）。 */
     @Provides
     @Singleton
     fun stockUniverse(
-        @ApplicationContext context: Context,
+        database: StockDatabase,
         transport: QuoteTransport,
-    ): StockUniverse = EastmoneyUniverse.create(
-        transport = transport,
-        file = File(File(context.filesDir, "market"), EastmoneyUniverse.CACHE_FILE),
-        seed = readSeedUniverse(context),
+        @ApplicationContext context: Context,
+    ): StockUniverse = PersistentUniverse(
+        store = database,
+        network = UniverseNetwork(transport, readSeedUniverse(context)),
     )
 
     /** 出厂清单种子很小（约 190 KB），装配时读一次即可；缺文件时按空清单处理。 */
@@ -108,15 +124,15 @@ object MarketModule {
     fun xueqiuCookieStore(@ApplicationContext context: Context): XueqiuCookieStore =
         XueqiuCookieStore(File(File(context.filesDir, "market"), XueqiuCookieStore.FILE_NAME))
 
-    /** 个股行情档案（价格/市值/行业）：东财批量报价 + 半小时本地缓存，供股票池添加时筛选。 */
+    /** 个股行情档案（价格/市值/行业）：本地库优先，库里没有的才打东财补抓。 */
     @Provides
     @Singleton
     fun stockProfiles(
-        @ApplicationContext context: Context,
+        database: StockDatabase,
         transport: QuoteTransport,
-    ): StockProfileSource = CachedProfileSource(
-        primary = EastmoneyProfileSource(transport),
-        cache = ProfileCache(File(File(context.filesDir, "market"), CachedProfileSource.FILE_NAME)),
+    ): StockProfileSource = DbProfileSource(
+        fetcher = EastmoneyProfileSource(transport),
+        store = database,
     )
 
     @Provides

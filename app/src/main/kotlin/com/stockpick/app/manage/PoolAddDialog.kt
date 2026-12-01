@@ -44,6 +44,9 @@ import com.stockpick.domain.market.model.StockProfile
 import com.stockpick.domain.market.spi.UniverseEntry
 import com.stockpick.domain.market.spi.UniverseScope
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private const val FIELD_FONT = 12
 private const val ROW_FONT = 12
@@ -62,6 +65,9 @@ private fun capText(yi: Double?): String = when {
     yi >= CAP_WAN_YI -> String.format("%.2f万亿", yi / CAP_WAN_YI)
     else -> String.format("%.0f亿", yi)
 }
+
+/** 档案时间只到分钟：筛选时看到的是快照，想更新点「刷新档案」。 */
+private fun stamp(at: Long): String = SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(Date(at))
 
 /** 股票池添加弹窗的可变状态：条件输入、候选全集、已选集合。 */
 private class PoolAddState(private val ctx: ManagerContext, private val pool: StockPool) {
@@ -154,7 +160,8 @@ private class PoolAddState(private val ctx: ManagerContext, private val pool: St
             is Outcome.Success -> {
                 val byCode = result.data.profiles.associateBy { it.symbol }
                 entries = listed.map { entry -> entry.toCandidate(byCode[entry.symbol]) }
-                note = "档案：缓存 ${result.data.fromCache} 只 · 补抓 ${result.data.fetched} 只"
+                note = "本地库 ${result.data.fromCache} 只 · 补抓 ${result.data.fetched} 只" +
+                    result.data.fetchedAt.takeIf { it > 0 }?.let { " · 档案时间 ${stamp(it)}" }.orEmpty()
             }
         }
     }
@@ -302,8 +309,8 @@ private fun RangeRow(
 @Composable
 private fun StatusLine(state: PoolAddState, onRefresh: () -> Unit) {
     val text = when {
-        state.loading && state.total > 0 -> "正在载入行情档案 ${state.done}/${state.total}（约 56 个请求，首次较慢）"
-        state.loading -> "正在载入全市场清单…（首次约 1 分钟）"
+        state.loading && state.total > 0 -> "正在补抓库里缺失的档案 ${state.done}/${state.total}"
+        state.loading -> "正在查本地数据库…（库为空才联网拉清单）"
         else -> "命中 ${state.matchCount} 只 · 已选 ${state.selected.size} 只" + (state.note?.let { " · $it" } ?: "")
     }
     Row(verticalAlignment = Alignment.CenterVertically) {

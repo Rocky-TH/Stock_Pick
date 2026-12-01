@@ -12,7 +12,7 @@ class ProfileCacheTest {
     @TempDir
     lateinit var dir: File
 
-    private val file get() = File(dir, CachedProfileSource.FILE_NAME)
+    private val file get() = File(dir, ProfileCache.FILE_NAME)
     private fun cache() = ProfileCache(file)
 
     private fun sample() = ProfileCache.Snapshot(

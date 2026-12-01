@@ -6,10 +6,10 @@ A 股选股 Android App：接入行情平台获取准实时数据，用可配置
 
 ## 当前状态
 
-- 阶段：**M7 股票池搜索与条件筛选已完成并验证**（移除两个出厂内置股票池；股票池「搜索添加」支持名称/代码搜索 + 价格/总市值/行业条件过滤）
+- 阶段：**M8 股票数据落本地数据库已完成并验证**（M7 的股票池搜索/条件过滤保留；档案与全 A 清单从 JSON 缓存改为 SQLite 本地库，读取一律「先库后网」）
 - 代码：`gradle :app:assembleDebug test detekt` 在 JDK 17 + Android SDK 35 环境实跑通过，产物 `app/build/outputs/apk/debug/app-debug.apk`
-- 测试：172 条单元测试全绿（26 个测试类）；系统用例 41 条（有效 40 条、废弃 1 条）全部通过，报告见 `tests/system/reports/STR-20261202-01-M7.md`
-- 文档：场景功能描述 v2.5、开发规范、8 份功能块详细设计、M1/M2/M3A/M3B/M4/M5/M6/M7 设计文档均已完成
+- 测试：183 条单元测试全绿（28 个测试类）；系统用例 43 条（有效 42 条、废弃 1 条）全部通过，报告见 `tests/system/reports/STR-20261202-02-M8.md`
+- 文档：场景功能描述 v2.5、开发规范、8 份功能块详细设计、M1/M2/M3A/M3B/M4/M5/M6/M7/M8 设计文档均已完成
 
 ## 构建前置条件
 
@@ -171,6 +171,26 @@ App 顶层有两个入口：**行情自检/评分榜** 与 **管理中心**（�
 
 ![两行工具条](docs/preview-m7-strategy-2row.png)
 
+## 股票数据落本地数据库速览（M8）
+
+股票池用到的档案和全 A 清单不再只是「过期就重抓的缓存」，而是落进 SQLite 当数据存着，需求时先查库：
+
+- 本地库：`databases/stockpick.db`，两张表 —— `profiles`（代码/名称/价格/总市值/流通市值/二级行业/写入时间）、`universe`（代码/名称/写入时间）。5000+ 条整表落盘不到 1 秒，批量读按 500 只一批走 `WHERE symbol IN (…)`。
+- 档案读取（`DbProfileSource`）：**库里有的永不联网**，只抓缺的那几只；30 分钟 TTL 整个撤掉，价格靠弹窗里「刷新档案」（`force`）更新。全 A 第二次打开就是 0 请求，新增几只入池只抓这几只。
+- 清单读取（`PersistentUniverse`）：库非空直接返回（深市按 `.SZ` 现筛），空库才走网络，成功后整表覆盖；网络链仍是 东财 → 新浪 → 出厂种子。
+- 旧数据不丢：M7 遗留的 `profiles.json` / `universe.json` 首次建库时导入一次并改名 `.migrated`；清单为空时灌随包的 5219 只种子，**全新安装第一次打开就能按条件搜**，不用等网络。
+- 界面可核对：弹窗提示 `本地库 X 只 · 补抓 Y 只 · 档案时间 MM-dd HH:mm`，「这次到底联网没有」一眼能看出来。
+
+![迁移后首开：本地库 5219、补抓 0](docs/preview-m8-db-migrated.png)
+
+![飞行模式下仍列出 5219 只，零请求](docs/preview-m8-db-offline.png)
+
+![刷新档案：强制联网补抓 5219 只](docs/preview-m8-db-refresh.png)
+
+![再次打开：本地库命中、补抓 0](docs/preview-m8-db-reopen.png)
+
+![全新安装：种子直接建库](docs/preview-m8-db-first.png)
+
 ## 文档
 
 | 文档 | 路径 |
@@ -195,9 +215,10 @@ App 顶层有两个入口：**行情自检/评分榜** 与 **管理中心**（�
 | M5 设计 | `docs/design/DS-20261130-01-M5策略深化与界面2.0.md` |
 | M6 设计 | `docs/design/DS-20261201-01-M6交易缓存与条件筛选.md` |
 | M7 设计 | `docs/design/DS-20261202-01-M7股票池搜索与条件筛选.md` |
+| M8 设计 | `docs/design/DS-20261202-02-M8本地股票数据库.md` |
 | 界面截图 | `docs/preview-home-quote.png`（自选行情）<br>`docs/preview-quote-detail.png`（行情 K 线详情）<br>`docs/preview-pick-list.png`（选股结果）<br>`docs/preview-pick-detail.png`（个股详情）<br>`docs/preview-pick-only.png`（只看入选）<br>`docs/preview-market-debug.png`（行情自检）<br>`docs/preview-manage-source.png`（数据源页）<br>`docs/preview-manage-pool.png`（股票池）<br>`docs/preview-manage-strategy.png`（策略）<br>`docs/preview-market-custom.png`（自定义源接管报价）<br>`docs/preview-manage-source-json.png`（JSON 协议源）<br>`docs/preview-manage-cookie.png`（雪球凭证）<br>`docs/preview-manage-confirm.png`（删除确认） |
 | 系统测试用例库 | `tests/system/cases/INDEX.md` |
-| 系统测试报告 | `tests/system/reports/STR-20261202-01-M7.md`（M7）<br>`tests/system/reports/STR-20261201-01-M6.md`（M6）<br>`tests/system/reports/STR-20261130-01-M5.md`（M5）<br>`tests/system/reports/STR-20261129-01-M4.md`（M4）<br>`tests/system/reports/STR-20261127-02-M3B.md`（M3B）<br>`tests/system/reports/STR-20261127-01-M3A.md`（M3A）<br>`tests/system/reports/STR-20261125-01-M2R.md`（M2 修订）<br>`tests/system/reports/STR-20261123-01-M2.md`（M2）<br>`tests/system/reports/STR-20261121-01-M1.md`（M1） |
+| 系统测试报告 | `tests/system/reports/STR-20261202-02-M8.md`（M8）<br>`tests/system/reports/STR-20261202-01-M7.md`（M7）<br>`tests/system/reports/STR-20261201-01-M6.md`（M6）<br>`tests/system/reports/STR-20261130-01-M5.md`（M5）<br>`tests/system/reports/STR-20261129-01-M4.md`（M4）<br>`tests/system/reports/STR-20261127-02-M3B.md`（M3B）<br>`tests/system/reports/STR-20261127-01-M3A.md`（M3A）<br>`tests/system/reports/STR-20261125-01-M2R.md`（M2 修订）<br>`tests/system/reports/STR-20261123-01-M2.md`（M2）<br>`tests/system/reports/STR-20261121-01-M1.md`（M1） |
 
 ## 下一步
 

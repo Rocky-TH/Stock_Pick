@@ -17,10 +17,10 @@ import kotlinx.serialization.json.jsonObject
  * 与报价源 [com.stockpick.data.market.adapter.eastmoney.EastmoneySource] 打的是同一个接口，
  * 但字段侧重不同：那边要开高低收量额，这边要 `f20` 总市值、`f21` 流通市值、`f100` 行业。
  */
-class EastmoneyProfileSource(private val transport: QuoteTransport) {
-    suspend fun fetch(
+class EastmoneyProfileSource(private val transport: QuoteTransport) : ProfileFetcher {
+    override suspend fun fetch(
         codes: List<String>,
-        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+        onProgress: (done: Int, total: Int) -> Unit,
     ): Outcome<List<StockProfile>> {
         if (codes.isEmpty()) return Outcome.Failure(AppError.InvalidConfig("codes", "empty"))
         val collected = ArrayList<StockProfile>(codes.size)

@@ -12,10 +12,10 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 /**
- * 行情档案缓存：`files/market/profiles.json`，一条一个代码，带各自抓取时间。
+ * 行情档案的旧文件缓存：`files/market/profiles.json`。
  *
- * 全 A 5565 只一次抓完约 56 个请求，所以必须落盘；磁盘 ~500 KB，
- * 半小时内再次筛选直接读盘，不再打东财。
+ * M8 起档案改为落 SQLite，这里只保留两件事：**旧数据迁移**（首次建库时导入一次）
+ * 与历史单测；新代码不该再读写这个文件。
  */
 class ProfileCache(private val file: File) {
     private val json = Json { ignoreUnknownKeys = true }
@@ -94,8 +94,9 @@ class ProfileCache(private val file: File) {
         }
     }
 
-    private companion object {
-        const val VERSION = 1
+    companion object {
+        const val FILE_NAME = "profiles.json"
+        private const val VERSION = 1
     }
 }
 
