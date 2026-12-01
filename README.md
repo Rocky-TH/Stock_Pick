@@ -6,10 +6,10 @@ A 股选股 Android App：接入行情平台获取准实时数据，用可配置
 
 ## 当前状态
 
-- 阶段：**M6 交易数据缓存与条件筛选已完成并验证**（日线按代码落盘、缓存即策略输入、离线零请求可跑；策略新增「条件筛选」类别，按成交额/涨跌幅/量比/回撤/均线多头多条件取交集）
+- 阶段：**M7 股票池搜索与条件筛选已完成并验证**（移除两个出厂内置股票池；股票池「搜索添加」支持名称/代码搜索 + 价格/总市值/行业条件过滤）
 - 代码：`gradle :app:assembleDebug test detekt` 在 JDK 17 + Android SDK 35 环境实跑通过，产物 `app/build/outputs/apk/debug/app-debug.apk`
-- 测试：146 条单元测试全绿（22 个测试类）；系统用例 36 条全部通过（`STC-BLD-001/002` + `STC-MKT-001`~`007` + `STC-MGT-001`~`012` + `STC-STR-001`~`015`），报告见 `tests/system/reports/STR-20261201-01-M6.md`
-- 文档：场景功能描述 v2.5、开发规范、8 份功能块详细设计、M1/M2/M3A/M3B/M4/M5/M6 设计文档均已完成
+- 测试：172 条单元测试全绿（26 个测试类）；系统用例 41 条（有效 40 条、废弃 1 条）全部通过，报告见 `tests/system/reports/STR-20261202-01-M7.md`
+- 文档：场景功能描述 v2.5、开发规范、8 份功能块详细设计、M1/M2/M3A/M3B/M4/M5/M6/M7 设计文档均已完成
 
 ## 构建前置条件
 
@@ -145,6 +145,32 @@ App 顶层有两个入口：**行情自检/评分榜** 与 **管理中心**（�
 
 ![缓存管理页](docs/preview-m6-cache-page.png)
 
+## 股票池搜索与条件筛选速览（M7）
+
+内置池退场，股票池变成「自己攒」的清单，入池前可以按条件挑：
+
+- 出厂不再有「A股」「深圳交易所上市股票」两个池：`ManageDefaults.pools()` 返回空，旧档里的 `pool-all-a` / `pool-szse` 在 `merge()` 时一次性清掉，自建池原样保留。股票池页无池时只显示引导 + 「新建股票池」。
+- 搜索添加：每行「搜索添加」打开全屏弹窗，条件是**名称/代码关键词 + 价格≥/≤ + 市值≥/≤（亿）+ 行业含**，多条件取交集，结果最多 200 行、按市值降序、行内勾选，底部「全选当前 / 清空 / 加入股票池」。新建池可以先留空代码，之后再慢慢加。
+- 个股档案：价格、总市值、流通市值、二级行业来自东财 `ulist.np/get`（一次 100 只），落 `files/market/profiles.json`，30 分钟 TTL；全市场首次约 56 批（45s），二次打开 0 请求。
+- 清单四级兜底：东财 `clist`（每页 3 次重试）→ 新浪行情中心 → 随包出厂的 `assets/universe_seed.json`（5219 只快照）→ 旧缓存 → 报错。实测东财该接口会直接断流，靠种子兜底仍能 1 秒内列出 5219 只。
+- 顺带修掉：价格/市值两列在长数字时粘连（≥10000 亿改「万亿」显示）；选股页「运行策略」被 5 个 chip 挤出屏幕（工具条改两行）。
+
+![搜索添加（种子兜底 + 档案缓存）](docs/preview-m7-add-seed.png)
+
+![代码搜索](docs/preview-m7-add-code.png)
+
+![名称搜索](docs/preview-m7-add-name.png)
+
+![价格与行业条件](docs/preview-m7-add-industry.png)
+
+![市值条件与空结果](docs/preview-m7-add-cap-empty.png)
+
+![勾选后加入股票池](docs/preview-m7-add-done.png)
+
+![无池空态](docs/preview-m7-empty-pool.png)
+
+![两行工具条](docs/preview-m7-strategy-2row.png)
+
 ## 文档
 
 | 文档 | 路径 |
@@ -168,9 +194,10 @@ App 顶层有两个入口：**行情自检/评分榜** 与 **管理中心**（�
 | M4 设计 | `docs/design/DS-20261129-01-M4策略执行块.md` |
 | M5 设计 | `docs/design/DS-20261130-01-M5策略深化与界面2.0.md` |
 | M6 设计 | `docs/design/DS-20261201-01-M6交易缓存与条件筛选.md` |
+| M7 设计 | `docs/design/DS-20261202-01-M7股票池搜索与条件筛选.md` |
 | 界面截图 | `docs/preview-home-quote.png`（自选行情）<br>`docs/preview-quote-detail.png`（行情 K 线详情）<br>`docs/preview-pick-list.png`（选股结果）<br>`docs/preview-pick-detail.png`（个股详情）<br>`docs/preview-pick-only.png`（只看入选）<br>`docs/preview-market-debug.png`（行情自检）<br>`docs/preview-manage-source.png`（数据源页）<br>`docs/preview-manage-pool.png`（股票池）<br>`docs/preview-manage-strategy.png`（策略）<br>`docs/preview-market-custom.png`（自定义源接管报价）<br>`docs/preview-manage-source-json.png`（JSON 协议源）<br>`docs/preview-manage-cookie.png`（雪球凭证）<br>`docs/preview-manage-confirm.png`（删除确认） |
 | 系统测试用例库 | `tests/system/cases/INDEX.md` |
-| 系统测试报告 | `tests/system/reports/STR-20261201-01-M6.md`（M6）<br>`tests/system/reports/STR-20261130-01-M5.md`（M5）<br>`tests/system/reports/STR-20261129-01-M4.md`（M4）<br>`tests/system/reports/STR-20261127-02-M3B.md`（M3B）<br>`tests/system/reports/STR-20261127-01-M3A.md`（M3A）<br>`tests/system/reports/STR-20261125-01-M2R.md`（M2 修订）<br>`tests/system/reports/STR-20261123-01-M2.md`（M2）<br>`tests/system/reports/STR-20261121-01-M1.md`（M1） |
+| 系统测试报告 | `tests/system/reports/STR-20261202-01-M7.md`（M7）<br>`tests/system/reports/STR-20261201-01-M6.md`（M6）<br>`tests/system/reports/STR-20261130-01-M5.md`（M5）<br>`tests/system/reports/STR-20261129-01-M4.md`（M4）<br>`tests/system/reports/STR-20261127-02-M3B.md`（M3B）<br>`tests/system/reports/STR-20261127-01-M3A.md`（M3A）<br>`tests/system/reports/STR-20261125-01-M2R.md`（M2 修订）<br>`tests/system/reports/STR-20261123-01-M2.md`（M2）<br>`tests/system/reports/STR-20261121-01-M1.md`（M1） |
 
 ## 下一步
 

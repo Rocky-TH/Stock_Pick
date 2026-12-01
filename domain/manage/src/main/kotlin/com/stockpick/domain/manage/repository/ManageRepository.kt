@@ -100,7 +100,12 @@ class ManageRepository(
 
     suspend fun createPool(name: String, kind: PoolKind, symbols: String): Outcome<ManageSnapshot> = commit { current ->
         val cleanName = checkedName(name) ?: return@commit invalid("name", "股票池名称需为 1~${StockPool.NAME_LIMIT} 字")
-        val codes = resolveSymbols(kind, symbols) ?: return@commit invalid("symbols", "股票代码无法解析")
+        // 自选池允许先建空池，建完再用「搜索添加」挑票；范围池已取消，kind 只接受 CUSTOM
+        val codes = if (kind == PoolKind.CUSTOM && symbols.isBlank()) {
+            emptyList()
+        } else {
+            resolveSymbols(kind, symbols) ?: return@commit invalid("symbols", "股票代码无法解析")
+        }
         if (current.pools.any { it.name == cleanName }) return@commit invalid("name", "股票池名称重复")
         val pool = StockPool(id = newId("pool"), name = cleanName, kind = kind, symbols = codes)
         Outcome.Success(current.copy(pools = current.pools + pool))
@@ -130,6 +135,25 @@ class ManageRepository(
         }
         val codes = resolveSymbols(target.kind, symbols) ?: return@commit invalid("symbols", "股票代码无法解析")
         val updated = current.pools.map { if (it.id == poolId) target.copy(symbols = codes) else it }
+        Outcome.Success(current.copy(pools = updated))
+    }
+
+    /**
+     * 追加成分股（股票池「搜索添加」用）：保留原有成分，按输入顺序去重。
+     * 与 [setPoolSymbols] 的区别是只做增量，不覆盖用户已有代码。
+     */
+    suspend fun addPoolSymbols(poolId: String, symbols: List<String>): Outcome<ManageSnapshot> = commit { current ->
+        val target = current.pools.firstOrNull { it.id == poolId } ?: return@commit missing(poolId)
+        if (target.kind != PoolKind.CUSTOM) {
+            return@commit invalid("symbols", "只有自建股票池可以添加成分股")
+        }
+        val codes = symbols.mapNotNull { SymbolRules.normalize(it) }.distinct()
+        if (codes.isEmpty()) return@commit invalid("symbols", "没有可添加的股票代码")
+        val merged = (target.symbols + codes).distinct()
+        if (merged.size > POOL_SYMBOL_LIMIT) {
+            return@commit invalid("symbols", "单个股票池最多 ${POOL_SYMBOL_LIMIT} 只")
+        }
+        val updated = current.pools.map { if (it.id == poolId) target.copy(symbols = merged) else it }
         Outcome.Success(current.copy(pools = updated))
     }
 
@@ -240,6 +264,9 @@ class ManageRepository(
 
     private companion object {
         const val ID_TAIL = 8
+
+        /** 全 A 约 5565 只，留一倍余量；防止误操作把几万条代码写进 manage.json。 */
+        const val POOL_SYMBOL_LIMIT = 12_000
         val BUILTIN_SOURCE_IDS = setOf("tencent", "eastmoney", "sina", "xueqiu")
         val RESERVED_SOURCE_IDS: Set<String> = BUILTIN_SOURCE_IDS
     }

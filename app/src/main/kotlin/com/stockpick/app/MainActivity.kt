@@ -44,6 +44,7 @@ import com.stockpick.domain.manage.model.PoolKind
 import com.stockpick.domain.manage.repository.ManageRepository
 import com.stockpick.domain.market.router.SourceRouter
 import com.stockpick.domain.market.spi.QuoteTransport
+import com.stockpick.domain.market.spi.StockProfileSource
 import com.stockpick.domain.market.spi.StockUniverse
 import com.stockpick.domain.strategy.spi.KlineSource
 import dagger.hilt.android.AndroidEntryPoint
@@ -72,6 +73,9 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var klineSource: KlineSource
 
+    @Inject
+    lateinit var stockProfiles: StockProfileSource
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val debug = BuildConfig.DEBUG
@@ -92,6 +96,7 @@ class MainActivity : ComponentActivity() {
                 router = sourceRouter,
                 transport = quoteTransport,
                 universe = stockUniverse,
+                profiles = stockProfiles,
                 credentials = cookieStore,
                 klines = klineSource,
                 messenger = Messenger({}, {}),

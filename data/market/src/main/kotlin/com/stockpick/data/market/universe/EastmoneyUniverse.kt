@@ -8,6 +8,7 @@ import com.stockpick.domain.market.spi.StockUniverse
 import com.stockpick.domain.market.spi.UniverseEntry
 import com.stockpick.domain.market.spi.UniverseScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
@@ -33,6 +34,7 @@ class EastmoneyUniverse(
     private val cache: UniverseCache,
     private val clock: () -> Long = System::currentTimeMillis,
     private val ttlMs: Long = TTL_MS,
+    private val seed: List<UniverseEntry> = emptyList(),
 ) : StockUniverse {
 
     override suspend fun list(scope: UniverseScope, force: Boolean): Outcome<List<UniverseEntry>> {
@@ -44,18 +46,35 @@ class EastmoneyUniverse(
                 withContext(Dispatchers.IO) { cache.save(scope, clock(), fetched.data) }
                 fetched
             }
-            is Outcome.Failure -> cached?.let { Outcome.Success(it.entries) } ?: fetched
+            is Outcome.Failure -> fallback(scope, fetched, cached)
         }
+    }
+
+    /** 兜底顺序：新浪清单 → 出厂种子（落盘后下次直接命中缓存）→ 旧缓存 → 报错。 */
+    private suspend fun fallback(
+        scope: UniverseScope,
+        eastmoneyError: Outcome.Failure,
+        cached: UniverseCache.Cached?,
+    ): Outcome<List<UniverseEntry>> {
+        val fromSina = SinaUniverse(transport).fetch(scope)
+        if (fromSina is Outcome.Success) return persist(scope, fromSina.data)
+        val fromSeed = SeedUniverse.scopeOf(seed, scope)
+        if (fromSeed.isNotEmpty()) return persist(scope, fromSeed)
+        return cached?.let { Outcome.Success(it.entries) } ?: eastmoneyError
+    }
+
+    private suspend fun persist(scope: UniverseScope, entries: List<UniverseEntry>): Outcome<List<UniverseEntry>> {
+        withContext(Dispatchers.IO) { cache.save(scope, clock(), entries) }
+        return Outcome.Success(entries)
     }
 
     private suspend fun fetch(scope: UniverseScope): Outcome<List<UniverseEntry>> {
         val collected = LinkedHashMap<String, UniverseEntry>()
         var total = 0
         for (page in 1..MAX_PAGES) {
-            val parsed = when (val result = transport.get(buildUrl(scope, page), HEADERS)) {
+            val parsed = when (val result = fetchPage(scope, page)) {
                 is Outcome.Failure -> return result
-                is Outcome.Success -> UniverseParser.parse(result.data.body)
-                    ?: return Outcome.Failure(AppError.DataUnavailable(null, "universe: bad page $page"))
+                is Outcome.Success -> result.data
             }
             total = parsed.total
             if (parsed.entries.isEmpty()) break
@@ -66,6 +85,26 @@ class EastmoneyUniverse(
             return Outcome.Failure(AppError.DataUnavailable(null, "universe: empty list"))
         }
         return Outcome.Success(collected.values.toList())
+    }
+
+    /**
+     * 单页抓取：56 页顺序请求时偶发服务端提前断流，重试两次再判失败，
+     * 避免一页抖动让整个「搜索添加」不可用。
+     */
+    private suspend fun fetchPage(scope: UniverseScope, page: Int): Outcome<UniverseParser.Page> {
+        var last: Outcome<UniverseParser.Page> =
+            Outcome.Failure(AppError.DataUnavailable(null, "universe: page $page"))
+        repeat(ATTEMPTS) { attempt ->
+            if (attempt > 0) delay(RETRY_DELAY_MS)
+            last = when (val response = transport.get(buildUrl(scope, page), HEADERS)) {
+                is Outcome.Failure -> response
+                is Outcome.Success -> UniverseParser.parse(response.data.body)
+                    ?.let { Outcome.Success(it) }
+                    ?: Outcome.Failure(AppError.DataUnavailable(null, "universe: bad page $page"))
+            }
+            if (last is Outcome.Success) return last
+        }
+        return last
     }
 
     private fun buildUrl(scope: UniverseScope, page: Int): String {
@@ -80,8 +119,8 @@ class EastmoneyUniverse(
         const val CACHE_FILE = "universe.json"
         const val TTL_MS = 12L * 60 * 60 * 1000
 
-        fun create(transport: QuoteTransport, file: File): EastmoneyUniverse =
-            EastmoneyUniverse(transport, UniverseCache(file))
+        fun create(transport: QuoteTransport, file: File, seed: List<UniverseEntry> = emptyList()): EastmoneyUniverse =
+            EastmoneyUniverse(transport, UniverseCache(file), seed = seed)
 
         /** 沪市主板 + 科创板 + 深市主板 + 创业板；不含北交所。 */
         private const val BOARDS_ALL_A = "m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23"
@@ -90,6 +129,10 @@ class EastmoneyUniverse(
         private const val FIELDS = "f12,f13,f14"
         private const val PAGE_SIZE = 100
         private const val MAX_PAGES = 100
+
+        /** 每页最多试 3 次，间隔 0.4s：顺序翻 56 页时偶发断流，重试即可恢复。 */
+        private const val ATTEMPTS = 3
+        private const val RETRY_DELAY_MS = 400L
         private val HEADERS = mapOf("User-Agent" to "Mozilla/5.0 (StockPick)")
     }
 }

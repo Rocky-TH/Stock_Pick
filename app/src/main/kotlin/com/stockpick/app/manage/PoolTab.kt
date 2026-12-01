@@ -13,7 +13,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,23 +23,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.stockpick.core.common.Outcome
+import com.stockpick.core.designsystem.StockColors
 import com.stockpick.domain.manage.model.ManageSnapshot
 import com.stockpick.domain.manage.model.PoolKind
 import com.stockpick.domain.manage.model.StockPool
-import com.stockpick.domain.market.spi.UniverseScope
 import kotlinx.coroutines.launch
 
-/** 内置池的成分快照：数量 + 前几只样本 + 错误。 */
-private data class UniverseView(
-    val loading: Boolean = false,
-    val count: Int = 0,
-    val sample: String = "",
-    val error: String? = null,
-)
-
-/** 股票池行上的三个动作，打包传入避免参数膨胀。 */
+/** 股票池行上的四个动作，打包传入避免参数膨胀。 */
 private class PoolActions(
+    val onAdd: () -> Unit,
     val onRename: () -> Unit,
     val onSymbols: () -> Unit,
     val onDelete: () -> Unit,
@@ -54,43 +45,32 @@ fun PoolTab(ctx: ManagerContext, snapshot: ManageSnapshot) {
     var renaming by remember { mutableStateOf<StockPool?>(null) }
     var editing by remember { mutableStateOf<StockPool?>(null) }
     var deleting by remember { mutableStateOf<StockPool?>(null) }
-    var universes by remember { mutableStateOf<Map<UniverseScope, UniverseView>>(emptyMap()) }
-
-    suspend fun loadUniverse(target: UniverseScope, force: Boolean) {
-        universes = universes + (target to (universes[target] ?: UniverseView()).copy(loading = true, error = null))
-        val result = ctx.universe.list(target, force)
-        universes = universes + (target to when (result) {
-            is Outcome.Failure -> (universes[target] ?: UniverseView())
-                .copy(loading = false, error = result.error.toString())
-            is Outcome.Success -> UniverseView(
-                loading = false,
-                count = result.data.size,
-                sample = result.data.take(SAMPLE_SIZE).joinToString("、") { "${it.symbol} ${it.name}" },
-            )
-        })
-    }
-
-    LaunchedEffect(Unit) {
-        listOf(UniverseScope.ALL_A, UniverseScope.SZSE).forEach { target ->
-            if (universes[target] == null) loadUniverse(target, false)
-        }
-    }
+    var adding by remember { mutableStateOf<StockPool?>(null) }
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        SectionHeader("股票池", "两个内置范围池 + 自选池；内置池成分取自交易所全市场清单，只读")
+        SectionHeader(
+            "股票池",
+            "股票池全部由你自建；添加股票支持名称/代码搜索，并按价格、总市值、行业筛选",
+        )
+        if (snapshot.pools.isEmpty()) {
+            Text(
+                text = "还没有股票池。先点下面「新建股票池」建一个，再用池内的「搜索添加」按条件挑股。",
+                fontSize = 12.sp,
+                color = StockColors.SubText,
+            )
+        }
         snapshot.pools.forEach { pool ->
             PoolRow(
                 pool = pool,
                 actions = PoolActions(
+                    onAdd = { adding = pool },
                     onRename = { renaming = pool },
                     onSymbols = { editing = pool },
                     onDelete = { deleting = pool },
                 ),
-                universe = pool.scope()?.let { universes[it] },
-                onSync = { pool.scope()?.let { target -> scope.launch { loadUniverse(target, true) } } },
             )
         }
         Button(onClick = { creating = true }) { Text("新建股票池") }
@@ -139,56 +119,30 @@ fun PoolTab(ctx: ManagerContext, snapshot: ManageSnapshot) {
             onDismiss = { deleting = null },
         )
     }
+    adding?.let { pool ->
+        PoolAddDialog(
+            ctx = ctx,
+            pool = pool,
+            onDismiss = { adding = null },
+        )
+    }
 }
 
-@Suppress("LongParameterList") // 池行需要同时展示配置、成分与同步动作
 @Composable
-private fun PoolRow(pool: StockPool, actions: PoolActions, universe: UniverseView?, onSync: () -> Unit) {
+private fun PoolRow(pool: StockPool, actions: PoolActions) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(pool.name + if (pool.builtIn) "  · 内置" else "", fontSize = 14.sp)
-            Text("${pool.kind.label()} · ${describeSize(pool)}", fontSize = 11.sp, fontFamily = FontFamily.Monospace)
-            if (pool.kind == PoolKind.CUSTOM) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextButton(onClick = actions.onRename) { Text("改名") }
-                    TextButton(onClick = actions.onSymbols) { Text("编辑代码") }
-                    TextButton(onClick = actions.onDelete) { Text("删除") }
-                }
-            } else {
-                UniverseBody(universe, onSync)
+            Text("${pool.kind.label()} · 共 ${pool.symbols.size} 只", fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = actions.onAdd) { Text("搜索添加") }
+                TextButton(onClick = actions.onRename) { Text("改名") }
+                TextButton(onClick = actions.onSymbols) { Text("编辑代码") }
+                TextButton(onClick = actions.onDelete) { Text("删除") }
             }
         }
     }
 }
-
-@Composable
-private fun UniverseBody(universe: UniverseView?, onSync: () -> Unit) {
-    val text = when {
-        universe == null -> "成分：准备同步…"
-        universe.loading -> "成分：同步中…（首次约几十页）"
-        universe.error != null -> "成分：同步失败 ${universe.error}"
-        else -> "成分：共 ${universe.count} 只 | ${universe.sample}"
-    }
-    Text(text, fontSize = 11.sp)
-    Text("范围由交易所上市范围决定，只读", fontSize = 11.sp)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(onClick = onSync) { Text("刷新成分") }
-    }
-}
-
-private fun StockPool.scope(): UniverseScope? = when (kind) {
-    PoolKind.ALL_A -> UniverseScope.ALL_A
-    PoolKind.SZ_ONLY -> UniverseScope.SZSE
-    PoolKind.CUSTOM -> null
-}
-
-private fun describeSize(pool: StockPool): String = when (pool.kind) {
-    PoolKind.ALL_A -> "沪市 + 深市"
-    PoolKind.SZ_ONLY -> "深主板 + 创业板"
-    PoolKind.CUSTOM -> "共 ${pool.symbols.size} 只"
-}
-
-private const val SAMPLE_SIZE = 3

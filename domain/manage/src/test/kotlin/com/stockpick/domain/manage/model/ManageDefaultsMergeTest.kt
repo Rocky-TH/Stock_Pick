@@ -13,11 +13,10 @@ class ManageDefaultsMergeTest {
     )
 
     @Test
-    fun `merge 补齐五个内置策略与两个内置池`() {
+    fun `merge 补齐五个内置策略且不预置股票池`() {
         val merged = ManageDefaults.merge(emptySnapshot())
         assertEquals(5, merged.strategies.size)
-        assertEquals(2, merged.pools.size)
-        assertTrue(merged.pools.all { it.builtIn })
+        assertTrue(merged.pools.isEmpty())
         // 条件筛选出厂默认关闭：不能一装好就悄悄把票筛没
         assertTrue(merged.strategies.none { it.category == StrategyCategory.FILTER && it.enabled })
     }
@@ -43,17 +42,20 @@ class ManageDefaultsMergeTest {
     }
 
     @Test
-    fun `merge 在用户已有自建池时仍补回内置池`() {
+    fun `merge 保留自建池并清掉旧版内置池`() {
         val custom = StockPool(
             id = "pool-x",
             name = "自选",
             kind = PoolKind.CUSTOM,
             symbols = listOf("600519.SH"),
         )
-        val merged = ManageDefaults.merge(emptySnapshot().copy(pools = listOf(custom)))
-        assertEquals(3, merged.pools.size)
-        assertTrue(merged.pools.any { it.id == ManageDefaults.POOL_ALL_A })
-        assertTrue(merged.pools.any { it.id == "pool-x" })
+        val legacyBuiltIn = listOf(
+            StockPool(id = "pool-all-a", name = "A股", kind = PoolKind.ALL_A, builtIn = true),
+            StockPool(id = "pool-szse", name = "深证交易所上市股票", kind = PoolKind.SZ_ONLY, builtIn = true),
+        )
+        val merged = ManageDefaults.merge(emptySnapshot().copy(pools = legacyBuiltIn + custom))
+        assertEquals(1, merged.pools.size)
+        assertEquals("pool-x", merged.pools.single().id)
     }
 
     @Test

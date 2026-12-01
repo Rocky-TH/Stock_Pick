@@ -1,26 +1,40 @@
 package com.stockpick.domain.manage.repository
 
 import com.stockpick.core.common.Outcome
-import com.stockpick.domain.manage.model.ManageDefaults
+import com.stockpick.domain.manage.model.ManageSnapshot
 import com.stockpick.domain.manage.model.PoolKind
+import com.stockpick.domain.manage.model.StockPool
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
+@Suppress("TooManyFunctions") // 池的增删改查与迁移各占一条用例，拆类反而看不到全貌
 class ManageRepositoryPoolTest {
     private fun repository(store: FakeManageStore = FakeManageStore()) = ManageRepository(store)
 
     @Test
-    fun `默认含A股与深市两个内置池`() = runTest {
+    fun `默认没有内置股票池`() = runTest {
         val repo = repository()
         repo.load()
-        val builtIns = repo.state.value.pools.filter { it.builtIn }
-        assertEquals(2, builtIns.size)
-        assertEquals(PoolKind.ALL_A, builtIns[0].kind)
-        assertEquals("A股", builtIns[0].name)
-        assertEquals(PoolKind.SZ_ONLY, builtIns[1].kind)
-        assertEquals("深证交易所上市股票", builtIns[1].name)
+        assertTrue(repo.state.value.pools.isEmpty())
+        assertTrue(repo.state.value.pools.none { it.builtIn })
+    }
+
+    @Test
+    fun `旧档的两个内置范围池被迁移清除`() = runTest {
+        val store = FakeManageStore(
+            current = ManageSnapshot(
+                pools = listOf(
+                    StockPool("pool-all-a", "A股", PoolKind.ALL_A, builtIn = true),
+                    StockPool("pool-szse", "深证交易所上市股票", PoolKind.SZ_ONLY, builtIn = true),
+                    StockPool("pool-keep", "自选", PoolKind.CUSTOM, listOf("600519.SH")),
+                ),
+            ),
+        )
+        val repo = repository(store)
+        repo.load()
+        assertEquals(listOf("pool-keep"), repo.state.value.pools.map { it.id })
     }
 
     @Test
@@ -35,10 +49,20 @@ class ManageRepositoryPoolTest {
     }
 
     @Test
-    fun `自选池必须有可解析代码`() = runTest {
+    fun `自选池允许先建空池再搜索添加`() = runTest {
         val repo = repository()
         repo.load()
-        assertTrue(repo.createPool("空池", PoolKind.CUSTOM, "  ") is Outcome.Failure)
+        val result = repo.createPool("待选", PoolKind.CUSTOM, "  ")
+        assertTrue(result is Outcome.Success)
+        val pool = repo.state.value.pools.first { it.name == "待选" }
+        assertTrue(pool.symbols.isEmpty())
+    }
+
+    @Test
+    fun `不可解析的代码仍被拒绝`() = runTest {
+        val repo = repository()
+        repo.load()
+        assertTrue(repo.createPool("坏代码", PoolKind.CUSTOM, "not-a-code") is Outcome.Failure)
     }
 
     @Test
@@ -50,11 +74,11 @@ class ManageRepositoryPoolTest {
     }
 
     @Test
-    fun `内置池不可删除也不可改名`() = runTest {
+    fun `旧版内置池 id 已不存在`() = runTest {
         val repo = repository()
         repo.load()
-        assertTrue(repo.deletePool(ManageDefaults.POOL_ALL_A) is Outcome.Failure)
-        assertTrue(repo.renamePool(ManageDefaults.POOL_SZSE, "深市") is Outcome.Failure)
+        assertTrue(repo.deletePool("pool-all-a") is Outcome.Failure)
+        assertTrue(repo.renamePool("pool-szse", "深市") is Outcome.Failure)
     }
 
     @Test
@@ -69,10 +93,28 @@ class ManageRepositoryPoolTest {
     }
 
     @Test
-    fun `内置范围池不支持手工改代码`() = runTest {
+    fun `搜索添加按增量合并并去重`() = runTest {
         val repo = repository()
         repo.load()
-        assertTrue(repo.setPoolSymbols(ManageDefaults.POOL_ALL_A, "600519") is Outcome.Failure)
+        repo.createPool("批量", PoolKind.CUSTOM, "600519")
+        val pool = repo.state.value.pools.first { it.name == "批量" }
+        assertTrue(repo.addPoolSymbols(pool.id, listOf("600519.SH", "000001", "300750.SZ")) is Outcome.Success)
+        val updated = repo.state.value.pools.first { it.id == pool.id }
+        assertEquals(listOf("600519.SH", "000001.SZ", "300750.SZ"), updated.symbols)
+        // 再添加同一批不产生重复，也不报错
+        assertTrue(repo.addPoolSymbols(pool.id, listOf("000001.SZ")) is Outcome.Success)
+        val afterSecond = repo.state.value.pools.first { it.id == pool.id }
+        assertEquals(listOf("600519.SH", "000001.SZ", "300750.SZ"), afterSecond.symbols)
+    }
+
+    @Test
+    fun `搜索添加拒绝空列表与非法代码`() = runTest {
+        val repo = repository()
+        repo.load()
+        repo.createPool("空", PoolKind.CUSTOM, "")
+        val pool = repo.state.value.pools.first { it.name == "空" }
+        assertTrue(repo.addPoolSymbols(pool.id, emptyList()) is Outcome.Failure)
+        assertTrue(repo.addPoolSymbols(pool.id, listOf("bad")) is Outcome.Failure)
     }
 
     @Test

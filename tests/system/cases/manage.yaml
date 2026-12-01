@@ -214,6 +214,8 @@
   evidence: docs/preview-manage-cookie.png
 
 - id: STC-MGT-012
+  status: DEPRECATED
+  deprecated_reason: M7 起两个出厂内置股票池已删除（REQ-20261202-01），本用例不再可执行；口径由 STC-MGT-013 接管
   title: 两个内置股票池展示交易所真实成分数量并缓存
   requirement: REQ-20261127-02
   scenario: S-08
@@ -231,3 +233,82 @@
   last_run: 2026-11-27
   last_result: 通过
   evidence: docs/preview-manage-pool.png
+
+- id: STC-MGT-013
+  title: 出厂无内置股票池，旧档内置池在迁移时清除
+  requirement: REQ-20261202-01
+  scenario: S-08、S-14
+  priority: P0
+  preconditions:
+    - 旧版 manage.json 含 pool-all-a（A股）与 pool-szse（深市）两个 builtIn 池，另有自建池 MyPool
+  steps:
+    - 覆盖安装 M7 包并启动，进入「我的 → 股票池」
+    - 导出 files/manage/manage.json 检查 pools 数组
+  expected:
+    - 股票池页只剩 MyPool，两个内置池不再出现，也没有「刷新成分」入口
+    - manage.json 中 pool-all-a / pool-szse 已删除，MyPool 成分原样保留
+    - 重新冷启动不会再生出内置池；个人中心副标题为「自建股票池，支持搜索与条件筛选添加」
+  automated: true
+  last_run: 2026-12-02
+  last_result: 通过
+  evidence: docs/preview-m7-empty-pool.png
+
+- id: STC-MGT-014
+  title: 搜索添加支持股票代码与名称命中
+  requirement: REQ-20261202-01
+  scenario: S-08
+  priority: P0
+  preconditions:
+    - 已进入「MyPool → 搜索添加」且全市场清单载入完成
+  steps:
+    - 搜索框输入 `600519`
+    - 清空后输入 `TCL`
+  expected:
+    - 代码搜索命中 1 只「贵州茅台 600519.SH」
+    - 名称搜索命中 4 只（TCL科技 / TCL中环 / TCL智家 / TCL通讯），大小写不敏感
+    - 无档案的票价格列显示「—」，不影响勾选
+  automated: false
+  last_run: 2026-12-02
+  last_result: 通过
+  evidence: docs/preview-m7-add-code.png、docs/preview-m7-add-name.png
+
+- id: STC-MGT-015
+  title: 搜索添加的价格 / 市值 / 行业条件与空结果
+  requirement: REQ-20261202-01
+  scenario: S-08
+  priority: P0
+  preconditions:
+    - 添加弹窗已载入 5000+ 只并显示档案进度
+  steps:
+    - 只填「价格≤20」，观察命中数
+    - 只填「市值≥20000(亿)」，观察命中数与排序
+    - 只填「行业含 IT」，观察命中数
+    - 同时填「行业含 IT」+「市值≥1000(亿)」
+  expected:
+    - 价格≤20 命中 3618 只；市值≥20000 亿命中 7 只且按市值降序（首位工商银行 3.23 万亿）
+    - 行业 IT 命中 124 只「IT服务Ⅱ」；两条件交集为 0 只并显示「放宽价格/市值区间，或换个行业关键词」
+    - 市值 ≥10000 亿按「万亿」显示，价格与市值两列不粘连
+  automated: false
+  last_run: 2026-12-02
+  last_result: 通过
+  evidence: docs/preview-m7-add-price.png、docs/preview-m7-add-bigcap.png、docs/preview-m7-add-cap-empty.png、docs/preview-m7-add-industry.png
+
+- id: STC-MGT-016
+  title: 无池引导、自建空池与勾选批量入池
+  requirement: REQ-20261202-01
+  scenario: S-08
+  priority: P0
+  preconditions:
+    - 全新安装（无任何股票池）
+  steps:
+    - 进入「我的 → 股票池」，点「新建股票池」，代码留空保存
+    - 点该池「搜索添加」，填「市值≥20000(亿)」，点「全选当前」
+    - 点「加入股票池」，回列表查看成分数
+  expected:
+    - 无池时整页只有引导文案 + 「新建股票池」，空代码可保存成功
+    - 全选后底部显示「已选 7 只」，加入后池显示 7 只
+    - 重复加入同一批不产生重复代码；选股页该池 chip 可选且能运行
+  automated: false
+  last_run: 2026-12-02
+  last_result: 通过
+  evidence: docs/preview-m7-add-selected.png、docs/preview-m7-add-done.png

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -120,7 +119,7 @@ fun StrategyDialog(
     )
 }
 
-/** 股票池草稿：名称 + 类型 + 代码文本（内置范围池不需要代码）。 */
+/** 股票池草稿：名称 + 类型 + 代码文本（新建一律是自选池，代码可留空后续搜索添加）。 */
 data class PoolDraft(val name: String, val kind: PoolKind, val symbols: String)
 
 @Suppress("LongParameterList") // 同上：标题、草稿、确认/取消
@@ -128,7 +127,6 @@ data class PoolDraft(val name: String, val kind: PoolKind, val symbols: String)
 fun PoolDialog(title: String, draft: PoolDraft, onConfirm: (PoolDraft) -> Unit, onDismiss: () -> Unit) {
     var name by remember { mutableStateOf(draft.name) }
     var symbols by remember { mutableStateOf(draft.symbols) }
-    var kind by remember { mutableStateOf(draft.kind) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -141,36 +139,20 @@ fun PoolDialog(title: String, draft: PoolDraft, onConfirm: (PoolDraft) -> Unit, 
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                KindChips(selected = kind, onSelect = { kind = it })
-                if (kind == PoolKind.CUSTOM) {
-                    OutlinedTextField(
-                        value = symbols,
-                        onValueChange = { symbols = it },
-                        label = { Text("股票代码（逗号或换行分隔）") },
-                        minLines = MULTILINE_MIN,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
+                OutlinedTextField(
+                    value = symbols,
+                    onValueChange = { symbols = it },
+                    label = { Text("初始代码（可留空，稍后搜索添加）") },
+                    minLines = MULTILINE_MIN,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(PoolDraft(name, kind, symbols)) }) { Text("保存") }
+            TextButton(onClick = { onConfirm(PoolDraft(name, PoolKind.CUSTOM, symbols)) }) { Text("保存") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
     )
-}
-
-@Composable
-fun KindChips(selected: PoolKind, onSelect: (PoolKind) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        PoolKind.entries.forEach { kind ->
-            FilterChip(
-                selected = kind == selected,
-                onClick = { onSelect(kind) },
-                label = { Text(kind.label()) },
-            )
-        }
-    }
 }
 
 fun PoolKind.label(): String = when (this) {

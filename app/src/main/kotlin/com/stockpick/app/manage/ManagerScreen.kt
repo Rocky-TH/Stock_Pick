@@ -63,13 +63,14 @@ fun ManagerScreen(route: ManagerRoute, modifier: Modifier = Modifier) {
     var notice by remember { mutableStateOf<String?>(null) }
     val bound = remember(ctx) {
         ManagerContext(
-            ctx.repository,
-            ctx.router,
-            ctx.transport,
-            ctx.universe,
-            ctx.credentials,
-            ctx.klines,
-            Messenger(onError = { error = it }, onNotice = { notice = it }),
+            repository = ctx.repository,
+            router = ctx.router,
+            transport = ctx.transport,
+            universe = ctx.universe,
+            profiles = ctx.profiles,
+            credentials = ctx.credentials,
+            klines = ctx.klines,
+            messenger = Messenger(onError = { error = it }, onNotice = { notice = it }),
         )
     }
     LaunchedEffect(notice) {

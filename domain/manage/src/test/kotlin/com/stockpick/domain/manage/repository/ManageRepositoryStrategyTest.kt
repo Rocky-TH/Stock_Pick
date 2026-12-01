@@ -79,10 +79,11 @@ class ManageRepositoryStrategyTest {
     }
 
     @Test
-    fun `存量配置缺内置项时自动补齐`() = runTest {
+    fun `存量配置缺内置项时只补策略不补池`() = runTest {
         val store = FakeManageStore(current = ManageDefaults.snapshot().copy(pools = emptyList()))
         val repo = repository(store)
         repo.load()
-        assertEquals(2, repo.state.value.pools.count { it.builtIn })
+        assertEquals(0, repo.state.value.pools.count { it.builtIn })
+        assertEquals(5, repo.state.value.strategies.count { it.builtIn })
     }
 }

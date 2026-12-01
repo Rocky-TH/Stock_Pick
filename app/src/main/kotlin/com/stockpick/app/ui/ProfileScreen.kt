@@ -107,7 +107,7 @@ private fun MenuSection(snapshot: ManageSnapshot, options: ProfileOptions) {
     Column(modifier = Modifier.fillMaxWidth().background(StockColors.Card)) {
         MenuRow("持仓管理", "真实成本参与止损止盈判定", options.actions.onHoldings)
         MenuRow("数据源", "自动打分 / 手动钉选 / 自定义源", { options.actions.onManager(ManageTab.SOURCE) })
-        MenuRow("股票池", "内置 A 股、深证与自选池", { options.actions.onManager(ManageTab.POOL) })
+        MenuRow("股票池", "自建股票池，支持搜索与条件筛选添加", { options.actions.onManager(ManageTab.POOL) })
         MenuRow("策略参数", "选股 / 条件筛选 / 打分权重 / 买入 / 卖出", { options.actions.onManager(ManageTab.STRATEGY) })
         MenuRow("交易缓存", "日线落盘，策略离线也能跑整池", { options.actions.onManager(ManageTab.CACHE) })
         if (options.debug) MenuRow("行情自检", "选源结果、各源分数与报价明细", options.actions.onInspect)

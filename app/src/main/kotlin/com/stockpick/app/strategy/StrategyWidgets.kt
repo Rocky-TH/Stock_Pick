@@ -64,6 +64,15 @@ internal fun StrategyToolbar(state: StrategyUiState, onRun: () -> Unit) {
 
 @Composable
 private fun PoolChips(state: StrategyUiState) {
+    if (state.pools.isEmpty()) {
+        Text(
+            "还没有股票池：先到「我的 → 股票池」新建，并用「搜索添加」按价格/市值/行业挑股。",
+            color = StockColors.SubText,
+            fontSize = NOTE_FONT.sp,
+            modifier = Modifier.padding(vertical = 4.dp),
+        )
+        return
+    }
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(state.pools, key = { it.id }) { pool ->
             FilterChip(
@@ -84,32 +93,40 @@ internal fun chipColors() = FilterChipDefaults.filterChipColors(
 
 @Composable
 private fun RunControls(state: StrategyUiState, onRun: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-        Text("数量", color = StockColors.SubText, fontSize = CHIP_FONT.sp)
-        LIMIT_OPTIONS.forEach { value ->
+    Column(modifier = Modifier.padding(top = 4.dp)) {
+        // 第一行只放数量档位：文案变长时可横向滚动，不会挤掉第二行的按钮
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            item { Text("数量", color = StockColors.SubText, fontSize = CHIP_FONT.sp) }
+            items(LIMIT_OPTIONS) { value ->
+                FilterChip(
+                    selected = state.limit == value,
+                    onClick = { state.selectLimit(value) },
+                    label = { Text(if (value == FULL_POOL) "全池" else "$value", fontSize = CHIP_FONT.sp) },
+                    colors = chipColors(),
+                )
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
             FilterChip(
-                selected = state.limit == value,
-                onClick = { state.selectLimit(value) },
-                label = { Text(if (value == FULL_POOL) "全池" else "$value", fontSize = CHIP_FONT.sp) },
-                modifier = Modifier.padding(start = 6.dp),
+                selected = state.offline,
+                onClick = { state.toggleOffline() },
+                label = { Text("仅缓存", fontSize = CHIP_FONT.sp) },
                 colors = chipColors(),
             )
-        }
-        Spacer(Modifier.weight(1f))
-        FilterChip(
-            selected = state.offline,
-            onClick = { state.toggleOffline() },
-            label = { Text("仅缓存", fontSize = CHIP_FONT.sp) },
-            modifier = Modifier.padding(end = 6.dp),
-            colors = chipColors(),
-        )
-        Button(
-            onClick = onRun,
-            enabled = !state.running && state.selectedPoolId != null,
-            shape = RoundedCornerShape(BUTTON_RADIUS.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = StockColors.Accent),
-        ) {
-            Text(if (state.running) "分析中" else "运行策略", fontSize = ROW_FONT.sp)
+            Spacer(Modifier.weight(1f))
+            Button(
+                onClick = onRun,
+                enabled = !state.running && state.selectedPoolId != null,
+                shape = RoundedCornerShape(BUTTON_RADIUS.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = StockColors.Accent),
+                modifier = Modifier.padding(start = 6.dp),
+            ) {
+                Text(if (state.running) "分析中" else "运行策略", fontSize = ROW_FONT.sp)
+            }
         }
     }
 }

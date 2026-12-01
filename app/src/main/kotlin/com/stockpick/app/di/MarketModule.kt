@@ -12,7 +12,13 @@ import com.stockpick.data.market.kline.CachingKlineSource
 import com.stockpick.data.market.kline.EastmoneyKlineSource
 import com.stockpick.data.market.kline.KlineCache
 import com.stockpick.data.market.kline.TencentKlineSource
+import com.stockpick.data.market.profile.CachedProfileSource
+import com.stockpick.data.market.profile.EastmoneyProfileSource
+import com.stockpick.data.market.profile.ProfileCache
 import com.stockpick.data.market.universe.EastmoneyUniverse
+import com.stockpick.data.market.universe.SeedUniverse
+import com.stockpick.domain.market.spi.StockProfileSource
+import com.stockpick.domain.market.spi.UniverseEntry
 import com.stockpick.domain.strategy.spi.KlineSource
 import com.stockpick.domain.market.router.RouterDependencies
 import com.stockpick.domain.market.router.SourceRouter
@@ -64,7 +70,7 @@ object MarketModule {
     fun healthStore(@ApplicationContext context: Context): SourceHealthStore =
         JsonSourceHealthStore.create(File(File(context.filesDir, "market"), JsonSourceHealthStore.FILE_NAME))
 
-    /** 内置股票池的成分来源：东财全市场清单 + 12 小时本地缓存。 */
+    /** 股票池「搜索添加」的候选清单：东财全市场清单 → 新浪 → 出厂种子，12 小时本地缓存。 */
     @Provides
     @Singleton
     fun stockUniverse(
@@ -73,7 +79,14 @@ object MarketModule {
     ): StockUniverse = EastmoneyUniverse.create(
         transport = transport,
         file = File(File(context.filesDir, "market"), EastmoneyUniverse.CACHE_FILE),
+        seed = readSeedUniverse(context),
     )
+
+    /** 出厂清单种子很小（约 190 KB），装配时读一次即可；缺文件时按空清单处理。 */
+    private fun readSeedUniverse(context: Context): List<UniverseEntry> =
+        runCatching {
+            context.assets.open(SEED_ASSET).use { SeedUniverse.parse(it.reader().readText()) }
+        }.getOrDefault(emptyList())
 
     /** 历史日线 + 交易数据缓存：腾讯优先、东财兜底，按代码落盘，全池也能留在盘上。 */
     @Provides
@@ -94,6 +107,17 @@ object MarketModule {
     @Singleton
     fun xueqiuCookieStore(@ApplicationContext context: Context): XueqiuCookieStore =
         XueqiuCookieStore(File(File(context.filesDir, "market"), XueqiuCookieStore.FILE_NAME))
+
+    /** 个股行情档案（价格/市值/行业）：东财批量报价 + 半小时本地缓存，供股票池添加时筛选。 */
+    @Provides
+    @Singleton
+    fun stockProfiles(
+        @ApplicationContext context: Context,
+        transport: QuoteTransport,
+    ): StockProfileSource = CachedProfileSource(
+        primary = EastmoneyProfileSource(transport),
+        cache = ProfileCache(File(File(context.filesDir, "market"), CachedProfileSource.FILE_NAME)),
+    )
 
     @Provides
     @Singleton
@@ -116,3 +140,6 @@ object MarketModule {
 
 /** 雪球登录态 Cookie 文件：`filesDir/market/xueqiu_cookie.txt`，不入仓库、不打日志。 */
 private const val XUEQIU_COOKIE_FILE = "xueqiu_cookie.txt"
+
+/** 出厂全 A 代码表快照：随 APK 打包，在线清单全部不可用时兜底。 */
+private const val SEED_ASSET = "universe_seed.json"
