@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -49,7 +51,12 @@ internal fun ProfileScreen(snapshot: ManageSnapshot, lastRun: RunRecord?, option
     val enabledStrategies = snapshot.strategies.count { it.enabled }
     val sourceCount = SOURCE_COUNT + snapshot.source.customSources.size - snapshot.source.disabledSourceIds.size
     val customSymbols = snapshot.pools.firstOrNull { it.kind == PoolKind.CUSTOM }?.symbols?.size ?: 0
-    Column(modifier = Modifier.fillMaxWidth().background(StockColors.Background)) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .background(StockColors.Background),
+    ) {
         Text(
             text = "我的",
             color = StockColors.Text,
@@ -69,7 +76,20 @@ internal fun ProfileScreen(snapshot: ManageSnapshot, lastRun: RunRecord?, option
         LastRunCard(lastRun)
         SectionLabel("管理")
         MenuSection(snapshot, options)
+        Disclaimer()
     }
+}
+
+/** 页脚口径：本程序只做选股与评分，不接交易通道。 */
+@Composable
+private fun Disclaimer() {
+    Text(
+        text = "本程序只做选股与评分，不提供任何交易功能；结果仅供参考，不构成投资建议。",
+        color = StockColors.SubText,
+        fontSize = LABEL_FONT.sp,
+        lineHeight = DISCLAIMER_LINE.sp,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp),
+    )
 }
 
 @Composable
@@ -101,6 +121,9 @@ private fun MenuSection(snapshot: ManageSnapshot, options: ProfileOptions) {
 
 private const val SOURCE_COUNT = 4
 private const val MILLIS_PER_SECOND = 1000
+
+/** 免责声明的行高（sp），比正文略宽一点，两行才不挤。 */
+private const val DISCLAIMER_LINE = 18
 
 @Composable
 private fun StatGrid(stats: List<Pair<String, String>>) {
