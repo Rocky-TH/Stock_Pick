@@ -70,6 +70,9 @@ fun ManagerScreen(route: ManagerRoute, modifier: Modifier = Modifier) {
             profiles = ctx.profiles,
             credentials = ctx.credentials,
             klines = ctx.klines,
+            database = ctx.database,
+            sync = ctx.sync,
+            scheduler = ctx.scheduler,
             messenger = Messenger(onError = { error = it }, onNotice = { notice = it }),
         )
     }

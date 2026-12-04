@@ -2,6 +2,7 @@ package com.stockpick.app
 
 import android.app.Application
 import android.util.Log
+import com.stockpick.app.sync.SyncScheduler
 import com.stockpick.core.common.Outcome
 import com.stockpick.data.market.adapter.custom.CustomTemplateSource
 import com.stockpick.domain.manage.model.SourceMode
@@ -28,6 +29,9 @@ class StockPickApplication : Application() {
     @Inject
     lateinit var quoteTransport: QuoteTransport
 
+    @Inject
+    lateinit var syncScheduler: SyncScheduler
+
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     override fun onCreate() {
@@ -42,6 +46,9 @@ class StockPickApplication : Application() {
                 is Outcome.Failure -> Log.w(TAG, "market bootstrap failed: ${result.error}")
             }
         }
+        // 15 分钟周期同步 + 冷启动补跑一次：库里有的不会再抓，只有缺的/过期的才联网
+        syncScheduler.ensurePeriodic()
+        syncScheduler.syncNow()
     }
 
     private suspend fun loadSettings(): SourceSettings = when (val result = manageRepository.load()) {

@@ -312,3 +312,118 @@
   last_run: 2026-12-02
   last_result: 通过
   evidence: docs/preview-m7-add-selected.png、docs/preview-m7-add-done.png
+
+- id: STC-MGT-017
+  title: 清单与档案落本地库，断网重启仍可秒开候选列表
+  requirement: REQ-20261202-02
+  scenario: S-08、S-11
+  priority: P0
+  preconditions:
+    - 已联网运行过一次，全 A 清单与档案已写入 `stockpick.db`
+  steps:
+    - 开启飞行模式并划掉进程，重启 App
+    - 进入「我的 → 股票池 → 搜索添加」，观察列表与档案进度
+  expected:
+    - 列表立即列出 5219 只，价格/市值/行业齐全，无网络请求
+    - 弹窗显示「本地库 5219 · 补抓 0」
+  automated: false
+  last_run: 2026-12-02
+  last_result: 通过
+  evidence: docs/preview-m8-db-offline.png、docs/preview-m8-db-reopen.png
+
+- id: STC-MGT-018
+  title: M7 遗留 JSON 一次性迁移入库并归档，全新安装灌种子
+  requirement: REQ-20261202-02
+  scenario: S-08、S-14
+  priority: P1
+  preconditions:
+    - 覆盖安装（存在 `files/market/profiles.json` 与 `universe.json`）或全新安装
+  steps:
+    - 覆盖安装后首次启动，查看弹窗与 `files/market` 目录
+    - `pm clear` 后全新安装启动，再次查看
+  expected:
+    - 覆盖安装导入 626 KB 档案与 190 KB 清单后改名 `.migrated`，弹窗「本地库 5219 · 补抓 0」
+    - 全新安装无 `files/market` 目录，库里直接有 5219 只种子并立即可列
+  automated: false
+  last_run: 2026-12-02
+  last_result: 通过
+  evidence: docs/preview-m8-db-migrated.png、docs/preview-m8-db-first.png
+
+- id: STC-MGT-019
+  title: 定时同步只补缺失与过期数据，重复同步零重复请求
+  requirement: REQ-20261203-01
+  scenario: S-11、S-14
+  priority: P0
+  preconditions:
+    - 已完成一次「立即同步」，本地库内档案、分时、北向均有数据
+  steps:
+    - 进入「我的 → 交易缓存 → 本地股票库」，记录档案/分时/北向规模与上次同步时间
+    - 再次点「立即同步」，等待提示出现
+    - 点「清空分时」后同步一次，观察分时是否重新抓取
+  expected:
+    - 再次同步提示「档案补 0 只 · 分时命中 17/新抓 0 · 北向命中 16/新抓 1 · 失败 0」
+    - 数据库 `intraday` 行数不因重复同步增长，`meta.last_sync_at` 前移
+    - 清空分时后同步只补分时，档案与北向仍零请求
+  automated: false
+  last_run: 2026-12-05
+  last_result: 通过
+  evidence: docs/preview-m9-sync-report.png、docs/preview-m9-sync-done.png
+
+- id: STC-MGT-020
+  title: 分时数据入库，按交易日与盘中 TTL 判定新鲜度
+  requirement: REQ-20261203-01
+  scenario: S-09、S-11
+  priority: P0
+  preconditions:
+    - 已完成定时同步，库内有当日分时
+  steps:
+    - 打开行情页任一自选股详情，默认停在「分时」
+    - 观察曲线、说明行与信息栏明细
+    - 切到「日K」再切回「分时」
+  expected:
+    - 分时图显示现价线、均价线与昨收虚线，底部有量柱
+    - 说明行为「2026-12-04 · 现价 12.49 · 均价 12.27 · 量 253.8 万手 · 额 31.14 亿」
+    - 收盘后同一交易日再次打开不再联网，切周期不丢数据
+  automated: false
+  last_run: 2026-12-05
+  last_result: 通过
+  evidence: docs/preview-m9-detail-intraday.png、docs/preview-m9-detail-dayk.png
+
+- id: STC-MGT-021
+  title: 北向持股按季度口径入库并强制标注报告期
+  requirement: REQ-20261203-01
+  scenario: S-09、S-11
+  priority: P0
+  preconditions:
+    - 库内已有北向持股数据（`northbound.report_date` 非空）
+  steps:
+    - 打开建设银行详情，查看信息栏「北向持股」一行
+    - 打开茅台详情，同样查看该行
+  expected:
+    - 显示为「7.87% (2026-09-30)」「4.42% (2026-09-30)」形式，比例后必须带报告期
+    - 已查询但无持股的代码不显示该行，且下次同步不再请求
+    - 缓存页不出现「今日北向净流入」之类已停披指标
+  automated: false
+  last_run: 2026-12-05
+  last_result: 通过
+  evidence: docs/preview-m9-detail-intraday.png
+
+- id: STC-MGT-022
+  title: 飞行模式下详情页分时图与全部明细纯读库
+  requirement: REQ-20261203-01
+  scenario: S-09、S-11
+  priority: P1
+  preconditions:
+    - 已同步过一次，库内有持仓股的分时与档案明细
+  steps:
+    - 开启飞行模式并冷启动 App
+    - 进入「持仓」页，点开贵州茅台详情
+    - 观察分时图与信息栏各字段
+  expected:
+    - 分时图完整渲染，说明行与今开/昨收/最高/最低/换手率/振幅/量/额/PE/PB/量比/北向全部有值
+    - 全程零网络请求，无错误提示
+    - 未缓存过的股票在飞行模式下给出「暂无本地数据」而非崩溃
+  automated: false
+  last_run: 2026-12-05
+  last_result: 通过
+  evidence: docs/preview-m9-offline.png

@@ -1,0 +1,63 @@
+package com.stockpick.data.market.intraday
+
+import com.stockpick.core.common.Outcome
+import com.stockpick.data.market.store.IntradayStore
+import com.stockpick.domain.market.model.IntradaySeries
+import com.stockpick.domain.market.spi.IntradaySource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * 库优先的分时来源：
+ *
+ * - 库里已有「最近一个交易日」的数据，且当前不在交易时段 → 直接返回，**永不重抓**；
+ * - 交易时段内命中同一交易日的库数据 → 只在 [LIVE_TTL_MS] 内复用，
+ *   超过就重抓一次（分时是最需要「新」的数据，不能整段缓存）；
+ * - 抓取失败时退回库里的旧序列，没有旧数据才报错。
+ */
+class DbIntradaySource(
+    private val store: IntradayStore,
+    private val remote: IntradaySource,
+    private val clock: () -> Long = System::currentTimeMillis,
+) : IntradaySource {
+
+    override suspend fun series(symbol: String, force: Boolean): Outcome<IntradaySeries> =
+        withContext(Dispatchers.IO) {
+            val stored = store.readSeries(symbol)
+            if (!force && stored != null && fresh(stored)) {
+                return@withContext Outcome.Success(stored.copy(fromCache = true))
+            }
+            when (val result = remote.series(symbol, force)) {
+                is Outcome.Failure -> {
+                    if (stored != null) {
+                        Outcome.Success(stored.copy(fromCache = true))
+                    } else {
+                        result
+                    }
+                }
+                is Outcome.Success -> {
+                    val series = result.data.copy(fetchedAt = clock(), fromCache = false)
+                    store.writeSeries(series)
+                    val pruneBefore = TradingCalendar.localNow(clock()).toLocalDate().minusDays(KEEP_DAYS).toString()
+                    store.pruneIntraday(pruneBefore)
+                    Outcome.Success(series)
+                }
+            }
+        }
+
+    /** 最近交易日的数据 + 非交易时段 = 永久新鲜；交易时段内按 TTL 判。 */
+    private fun fresh(stored: IntradaySeries): Boolean {
+        val now = clock()
+        if (stored.tradeDate != TradingCalendar.dateText(now)) return false
+        if (!TradingCalendar.isOpen(now)) return true
+        return now - stored.fetchedAt < LIVE_TTL_MS
+    }
+
+    companion object {
+        /** 盘中同一只票的分时最多 60 秒复用一次。 */
+        const val LIVE_TTL_MS = 60_000L
+
+        /** 分时只留最近 5 个自然日够用，避免分钟级数据把库撑大。 */
+        const val KEEP_DAYS = 5L
+    }
+}

@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stockpick.app.strategy.KlineChart
+import com.stockpick.app.detail.MarketDetailRepository
 import com.stockpick.core.common.Outcome
 import com.stockpick.core.designsystem.StockColors
 import com.stockpick.core.designsystem.priceColor
@@ -72,6 +73,7 @@ internal class QuoteDeps(
     val router: SourceRouter,
     val universe: StockUniverse,
     val klines: KlineSource,
+    val details: MarketDetailRepository,
 )
 
 /** 弹窗要展示的标的：代码、名称、当前报价（可能还没刷出来）。 */
@@ -270,6 +272,7 @@ private fun QuoteDetail(deps: QuoteDeps, target: QuoteTarget, onDismiss: () -> U
             pnlPct = cost?.takeIf { it > 0.0 }?.let { (price / it - 1.0) * PERCENT },
         ),
         onDismiss = onDismiss,
+        extrasLoader = deps.details::load,
     )
 }
 

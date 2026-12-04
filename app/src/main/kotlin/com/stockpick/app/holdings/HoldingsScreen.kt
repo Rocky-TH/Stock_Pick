@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import com.stockpick.app.manage.ConfirmDialog
 import com.stockpick.app.ui.StockDetailData
 import com.stockpick.app.ui.StockDetailDialog
+import com.stockpick.app.detail.MarketDetailRepository
 import com.stockpick.core.common.Outcome
 import com.stockpick.core.designsystem.StockColors
 import com.stockpick.core.designsystem.priceColor
@@ -69,6 +70,7 @@ internal class HoldingDeps(
     val router: SourceRouter,
     val universe: StockUniverse,
     val klines: KlineSource,
+    val details: MarketDetailRepository,
 )
 
 private data class HoldingRow(
@@ -190,6 +192,7 @@ private fun HoldingDetail(deps: HoldingDeps, row: HoldingRow, onDismiss: () -> U
             pnlPct = row.quote?.let { (it.last / row.holding.costPrice - 1.0) * PERCENT },
         ),
         onDismiss = onDismiss,
+        extrasLoader = deps.details::load,
     )
 }
 

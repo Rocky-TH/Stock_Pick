@@ -124,7 +124,7 @@ object MarketModule {
     fun xueqiuCookieStore(@ApplicationContext context: Context): XueqiuCookieStore =
         XueqiuCookieStore(File(File(context.filesDir, "market"), XueqiuCookieStore.FILE_NAME))
 
-    /** 个股行情档案（价格/市值/行业）：本地库优先，库里没有的才打东财补抓。 */
+    /** 个股行情档案（价格/市值/行业/换手率/量额…）：本地库优先，库里没有或过期的才打东财补抓。 */
     @Provides
     @Singleton
     fun stockProfiles(

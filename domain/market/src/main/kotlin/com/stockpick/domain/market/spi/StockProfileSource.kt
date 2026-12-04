@@ -12,12 +12,16 @@ import com.stockpick.domain.market.model.ProfileStats
  */
 interface StockProfileSource {
     /**
-     * 取档案。[codes] 通常是一次全市场清单；[force] 忽略缓存强制重抓。
+     * 取档案。[codes] 通常是一次全市场清单；[force] 忽略本地库强制全量重抓。
+     * [freshWithinMs] 只对非强制调用生效：库内 `updatedAt` 在窗口内的行视为新鲜、不联网，
+     * 定时同步用它做「已有数据不反复请求」；默认 `Long.MAX_VALUE` 表示库里有的都算新鲜。
      * [onProgress] 回传 (已处理, 总数)，供 UI 显示进度。
      */
+    @Suppress("LongParameterList") // 四个参数分别控范围、是否强制、新鲜窗口与进度回调，合并没有语义收益
     suspend fun snapshot(
         codes: List<String>,
         force: Boolean = false,
+        freshWithinMs: Long = Long.MAX_VALUE,
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): Outcome<ProfileSnapshot>
 

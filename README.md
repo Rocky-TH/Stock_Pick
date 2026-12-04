@@ -6,10 +6,10 @@ A 股选股 Android App：接入行情平台获取准实时数据，用可配置
 
 ## 当前状态
 
-- 阶段：**M8 股票数据落本地数据库已完成并验证**（M7 的股票池搜索/条件过滤保留；档案与全 A 清单从 JSON 缓存改为 SQLite 本地库，读取一律「先库后网」）
+- 阶段：**M9 定时同步与分时/北向明细已完成并验证**（M8 的本地库保留；档案扩到 19 个行情字段，新增分时与北向持股两类数据，WorkManager 每 15 分钟只补缺失与过期部分）
 - 代码：`gradle :app:assembleDebug test detekt` 在 JDK 17 + Android SDK 35 环境实跑通过，产物 `app/build/outputs/apk/debug/app-debug.apk`
-- 测试：183 条单元测试全绿（28 个测试类）；系统用例 43 条（有效 42 条、废弃 1 条）全部通过，报告见 `tests/system/reports/STR-20261202-02-M8.md`
-- 文档：场景功能描述 v2.5、开发规范、8 份功能块详细设计、M1/M2/M3A/M3B/M4/M5/M6/M7/M8 设计文档均已完成
+- 测试：205 条单元测试全绿（31 个测试类）；系统用例 47 条（有效 46 条、废弃 1 条）全部通过，报告见 `tests/system/reports/STR-20261203-01-M9.md`
+- 文档：场景功能描述 v2.5、开发规范、8 份功能块详细设计、M1/M2/M3A/M3B/M4/M5/M6/M7/M8/M9 设计文档均已完成
 
 ## 构建前置条件
 
@@ -191,6 +191,30 @@ App 顶层有两个入口：**行情自检/评分榜** 与 **管理中心**（�
 
 ![全新安装：种子直接建库](docs/preview-m8-db-first.png)
 
+## 定时同步与分时/北向明细速览（M9）
+
+M8 解决了「有本地库」，M9 解决「库里的数据会不会过时、够不够看」。四类数据各自定新鲜度，只补缺的：
+
+- 定时更新：WorkManager 每 **15 分钟**（系统下限）跑一次同步，冷启动额外补跑一次；缓存页有「立即同步」。同步范围 = 全部自建池 ∪ 持仓 ∪ 默认自选，去重后上限 300 只。
+- 行情明细：档案从 6 列扩到 **19 列**，一次请求就带回今开/昨收/最高/最低/涨跌幅/成交量/成交额/换手率/振幅/PE/PB/量比，不额外发请求。新鲜度窗口 15 分钟，过期才重抓。
+- 分时数据：每只票落最近一个交易日的 **241 个分钟点**（价格/均价/量/额），入库 `intraday` 表；盘中 60 秒 TTL，收盘后当天永久命中，跨交易日才重抓，只保留最近 5 天。详情页默认就是分时图（现价线 + 均价线 + 昨收虚线 + 量柱）。
+- 北向资金：交易所 2024-08 起**已停止披露**实时净买入与每日个股持股，`kamt`、`RPT_MUTUAL_DEAL_HISTORY` 全部返回 0/null。M9 改用仍有效的**季度持股比例**，界面写成 `7.87% (2026-09-30)`，任何展示位都带报告期；市场级净买入标「已停披」，不用成交额顶替。
+- 已有数据不重复请求：重复点同步的提示是 `档案补 0 只 · 分时命中 17/新抓 0 · 北向命中 16/新抓 1 · 失败 0`；查过但无持股的票写空报告期标记，下次连请求都不发。
+- 库升级不丢数据：SQLite 从 v1 升到 v2，用 12 条 `ALTER TABLE ADD COLUMN` 保留 M8 的 5219 条档案（顺带修了一个真问题：老行新列为 0 会被当成「已有数据」，靠 `hasQuoteDetail` 判缺失补抓一次）。
+- 离线可用：飞行模式下重启，持仓页点开茅台详情，分时图与全部明细照常渲染，零网络。
+
+![详情默认分时：曲线 + 均价线 + 昨收虚线 + 量柱，右侧明细含换手率/振幅/PE/PB/北向（带报告期）](docs/preview-m9-detail-intraday.png)
+
+![同弹窗切日 K：蜡烛 + MA5/20/60 + 成交量](docs/preview-m9-detail-dayk.png)
+
+![缓存页：档案 5219 / 清单 5219 / 分时 17 只 / 北向 16 只 / 库体积 / 上次同步](docs/preview-m9-db-page.png)
+
+![首次立即同步：分时 17 只、北向 16 只，库 0.8 MB → 1.2 MB](docs/preview-m9-sync-done.png)
+
+![再次同步：档案补 0、分时命中 17/新抓 0，证明已有数据不重复请求](docs/preview-m9-sync-report.png)
+
+![飞行模式下茅台详情：分时图与明细全部来自本地库](docs/preview-m9-offline.png)
+
 ## 文档
 
 | 文档 | 路径 |
@@ -216,17 +240,19 @@ App 顶层有两个入口：**行情自检/评分榜** 与 **管理中心**（�
 | M6 设计 | `docs/design/DS-20261201-01-M6交易缓存与条件筛选.md` |
 | M7 设计 | `docs/design/DS-20261202-01-M7股票池搜索与条件筛选.md` |
 | M8 设计 | `docs/design/DS-20261202-02-M8本地股票数据库.md` |
+| M9 设计 | `docs/design/DS-20261203-01-M9定时同步与分时北向明细.md` |
 | 界面截图 | `docs/preview-home-quote.png`（自选行情）<br>`docs/preview-quote-detail.png`（行情 K 线详情）<br>`docs/preview-pick-list.png`（选股结果）<br>`docs/preview-pick-detail.png`（个股详情）<br>`docs/preview-pick-only.png`（只看入选）<br>`docs/preview-market-debug.png`（行情自检）<br>`docs/preview-manage-source.png`（数据源页）<br>`docs/preview-manage-pool.png`（股票池）<br>`docs/preview-manage-strategy.png`（策略）<br>`docs/preview-market-custom.png`（自定义源接管报价）<br>`docs/preview-manage-source-json.png`（JSON 协议源）<br>`docs/preview-manage-cookie.png`（雪球凭证）<br>`docs/preview-manage-confirm.png`（删除确认） |
 | 系统测试用例库 | `tests/system/cases/INDEX.md` |
-| 系统测试报告 | `tests/system/reports/STR-20261202-02-M8.md`（M8）<br>`tests/system/reports/STR-20261202-01-M7.md`（M7）<br>`tests/system/reports/STR-20261201-01-M6.md`（M6）<br>`tests/system/reports/STR-20261130-01-M5.md`（M5）<br>`tests/system/reports/STR-20261129-01-M4.md`（M4）<br>`tests/system/reports/STR-20261127-02-M3B.md`（M3B）<br>`tests/system/reports/STR-20261127-01-M3A.md`（M3A）<br>`tests/system/reports/STR-20261125-01-M2R.md`（M2 修订）<br>`tests/system/reports/STR-20261123-01-M2.md`（M2）<br>`tests/system/reports/STR-20261121-01-M1.md`（M1） |
+| 系统测试报告 | `tests/system/reports/STR-20261203-01-M9.md`（M9）<br>`tests/system/reports/STR-20261202-02-M8.md`（M8）<br>`tests/system/reports/STR-20261202-01-M7.md`（M7）<br>`tests/system/reports/STR-20261201-01-M6.md`（M6）<br>`tests/system/reports/STR-20261130-01-M5.md`（M5）<br>`tests/system/reports/STR-20261129-01-M4.md`（M4）<br>`tests/system/reports/STR-20261127-02-M3B.md`（M3B）<br>`tests/system/reports/STR-20261127-01-M3A.md`（M3A）<br>`tests/system/reports/STR-20261125-01-M2R.md`（M2 修订）<br>`tests/system/reports/STR-20261123-01-M2.md`（M2）<br>`tests/system/reports/STR-20261121-01-M1.md`（M1） |
 
 ## 下一步
 
 1. **策略可解释性**：把个股四因子权重开放到管理页「打分策略」，并与数据源质量权重在 UI 上显式区分。
 2. **真实持仓**：卖出规则接入手工持仓（成本价/持仓日），当前用 `holdingDays` 前收盘模拟。
-3. **跑全池与定时**：全 A 5565 只分批跑 + 盘后定时执行，结果落盘做历史对比。
-4. **行情块补强**：雪球 Cookie 真机联调、跨网络延迟样本、WebSocket 推送、分时图。
+3. **跑全池与定时**：全 A 5565 只分批跑 + 盘后定时执行，结果落盘做历史对比（同步已按 15 分钟跑池内，策略仍手动/按池运行）。
+4. **行情块补强**：雪球 Cookie 真机联调、跨网络延迟样本、WebSocket 推送；分时图已在 M9 落地。
 5. **管理页同花顺化**：管理中心三页签目前仍是 Material 观感。
+6. **明细字段入筛**：换手率、PE、PB 已入库并展示，尚未加入筛选条件；要不要开放需先定口径。
 
 
 

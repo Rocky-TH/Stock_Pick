@@ -1,5 +1,8 @@
 package com.stockpick.app.manage
 
+import com.stockpick.app.storage.StockDatabase
+import com.stockpick.app.sync.MarketSyncService
+import com.stockpick.app.sync.SyncScheduler
 import com.stockpick.core.common.Outcome
 import com.stockpick.data.market.adapter.custom.CustomTemplateSource
 import com.stockpick.domain.manage.model.ManageSnapshot
@@ -17,8 +20,8 @@ import kotlinx.coroutines.launch
 /** 提示通道：错误走红色，保存成功走普通色，避免"已保存"也显示成报错。 */
 class Messenger(val onError: (String?) -> Unit, val onNotice: (String?) -> Unit)
 
-/** 管理页的共享依赖：仓储、路由器、传输层、成分清单、行情档案、凭证存储、日线缓存，以及提示回调。 */
-@Suppress("LongParameterList") // 八个依赖都是管理页直接使用的门面，拆包只会增加一层转发
+/** 管理页的共享依赖：仓储、路由器、传输层、成分清单、行情档案、凭证存储、日线缓存、本地库与同步，以及提示回调。 */
+@Suppress("LongParameterList") // 这些都是管理页直接使用的门面，拆包只会增加一层转发
 class ManagerContext(
     val repository: ManageRepository,
     val router: SourceRouter,
@@ -27,6 +30,9 @@ class ManagerContext(
     val profiles: StockProfileSource,
     val credentials: XueqiuCookieStore,
     val klines: KlineSource,
+    val database: StockDatabase,
+    val sync: MarketSyncService,
+    val scheduler: SyncScheduler,
     val messenger: Messenger,
 )
 

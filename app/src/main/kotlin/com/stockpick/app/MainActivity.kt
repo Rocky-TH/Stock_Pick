@@ -22,14 +22,18 @@ import com.stockpick.app.debug.MarketStatusScreen
 import com.stockpick.app.holdings.HoldingDeps
 import com.stockpick.app.holdings.HoldingsScreen
 import com.stockpick.app.manage.ManageTab
+import com.stockpick.app.detail.MarketDetailRepository
 import com.stockpick.app.manage.ManagerContext
 import com.stockpick.app.manage.ManagerScreen
 import com.stockpick.app.manage.Messenger
 import com.stockpick.app.manage.XueqiuCookieStore
+import com.stockpick.app.storage.StockDatabase
 import com.stockpick.app.strategy.RunHistoryStore
 import com.stockpick.app.strategy.RunRecord
 import com.stockpick.app.strategy.StrategyRunner
 import com.stockpick.app.strategy.StrategyScreen
+import com.stockpick.app.sync.MarketSyncService
+import com.stockpick.app.sync.SyncScheduler
 import com.stockpick.app.ui.BottomBar
 import com.stockpick.app.ui.BottomTab
 import com.stockpick.app.ui.DEFAULT_WATCHLIST
@@ -76,6 +80,18 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var stockProfiles: StockProfileSource
 
+    @Inject
+    lateinit var database: StockDatabase
+
+    @Inject
+    lateinit var syncService: MarketSyncService
+
+    @Inject
+    lateinit var syncScheduler: SyncScheduler
+
+    @Inject
+    lateinit var details: MarketDetailRepository
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val debug = BuildConfig.DEBUG
@@ -99,6 +115,9 @@ class MainActivity : ComponentActivity() {
                 profiles = stockProfiles,
                 credentials = cookieStore,
                 klines = klineSource,
+                database = database,
+                sync = syncService,
+                scheduler = syncScheduler,
                 messenger = Messenger({}, {}),
             )
         }
@@ -106,7 +125,7 @@ class MainActivity : ComponentActivity() {
             RunHistoryStore(File(applicationContext.filesDir, "${RunHistoryStore.DIR}/${RunHistoryStore.FILE_NAME}"))
         }
         val runner = remember { StrategyRunner(manageRepository, stockUniverse, klineSource) }
-        val holdingDeps = remember { HoldingDeps(manageRepository, sourceRouter, stockUniverse, klineSource) }
+        val holdingDeps = remember { HoldingDeps(manageRepository, sourceRouter, stockUniverse, klineSource, details) }
         val manageState by manageRepository.state.collectAsState()
         val watchlist = remember(manageState.pools) {
             manageState.pools.firstOrNull { it.kind == PoolKind.CUSTOM && it.symbols.isNotEmpty() }
@@ -120,7 +139,7 @@ class MainActivity : ComponentActivity() {
         var managerTab by remember { mutableStateOf<ManageTab?>(null) }
         var inspecting by remember { mutableStateOf(false) }
         var lastRun by remember { mutableStateOf<RunRecord?>(null) }
-        val deps = remember { QuoteDeps(sourceRouter, stockUniverse, klineSource) }
+        val deps = remember { QuoteDeps(sourceRouter, stockUniverse, klineSource, details) }
         val tabs = remember { listOf(BottomTab("行情"), BottomTab("选股"), BottomTab("持仓"), BottomTab("我的")) }
         LaunchedEffect(history) { lastRun = history.load() }
 
@@ -138,7 +157,7 @@ class MainActivity : ComponentActivity() {
                     )
                     inspecting -> InspectPage(onBack = { inspecting = false })
                     page == 0 -> QuoteBoard(deps, watchlist, holdings)
-                    page == 1 -> StrategyScreen(runner, history, Modifier.fillMaxSize())
+                    page == 1 -> StrategyScreen(runner, history, Modifier.fillMaxSize(), details)
                     page == 2 -> HoldingsScreen(holdingDeps, Modifier.fillMaxSize())
                     else -> ProfileScreen(
                         snapshot = manageState,

@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stockpick.core.common.AppError
+import com.stockpick.app.detail.MarketDetailRepository
 import com.stockpick.core.common.Outcome
 import com.stockpick.core.designsystem.StockColors
 import com.stockpick.domain.manage.model.StockPool
@@ -189,11 +190,13 @@ internal const val FULL_POOL = 0
 internal const val MAX_ROWS = 300
 private const val MAX_HISTORY_CODES = 800
 
+@Suppress("LongParameterList") // 运行器 + 历史 + 布局 + 详情取数，都是页面直接用的门面
 @Composable
 fun StrategyScreen(
     runner: StrategyRunner,
     history: RunHistoryStore,
     modifier: Modifier = Modifier,
+    details: MarketDetailRepository? = null,
 ) {
     val state = remember(runner, history) { StrategyUiState(runner, history) }
     val scope = rememberCoroutineScope()
@@ -223,7 +226,12 @@ fun StrategyScreen(
     }
 
     state.detail?.let {
-        StrategyDetailDialog(it, onDismiss = state::closeDetail, barsOf = state::barsOf)
+        StrategyDetailDialog(
+                        it,
+                        onDismiss = state::closeDetail,
+                        barsOf = state::barsOf,
+                        details = details,
+                    )
     }
 }
 

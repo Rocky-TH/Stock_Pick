@@ -51,7 +51,26 @@ class DbProfileSourceTest {
     }
 
     private fun profile(code: String, name: String = "票$code", price: Double = 10.0) =
-        StockProfile(code, name, price, 1_000_000_000.0, 800_000_000.0, "银行Ⅱ")
+        StockProfile(
+            symbol = code,
+            name = name,
+            price = price,
+            marketCap = 1_000_000_000.0,
+            floatMarketCap = 800_000_000.0,
+            industry = "银行Ⅱ",
+            prevClose = 9.9,
+            open = 10.0,
+            high = 10.2,
+            low = 9.8,
+            changePct = 1.0,
+            volumeLots = 12_000L,
+            amount = 120_000_000.0,
+            turnoverRate = 0.5,
+            amplitude = 4.0,
+            pe = 8.5,
+            pb = 0.9,
+            volumeRatio = 1.2,
+        )
 
     private fun stored(code: String) = StoredProfile(profile(code), 900L)
 
@@ -120,6 +139,38 @@ class DbProfileSourceTest {
         val result = source.snapshot(listOf("600519.SH"))
 
         assertTrue(result is Outcome.Failure)
+    }
+
+    @Test
+    fun `新鲜窗口内不联网 超出窗口才补抓`() = runTest {
+        val store = FakeStore(mapOf("600519.SH" to StoredProfile(profile("600519.SH"), 900L)))
+
+        val freshFetcher = FakeFetcher(Outcome.Success(emptyList()))
+        val fresh = DbProfileSource(freshFetcher, store) { 1_000L }
+            .snapshot(listOf("600519.SH"), freshWithinMs = 200L) as Outcome.Success
+
+        assertEquals(0, freshFetcher.calls)
+        assertEquals(1, fresh.data.fromCache)
+
+        val staleFetcher = FakeFetcher(Outcome.Success(listOf(profile("600519.SH", price = 12.0))))
+        val stale = DbProfileSource(staleFetcher, store) { 1_000L }
+            .snapshot(listOf("600519.SH"), freshWithinMs = 50L) as Outcome.Success
+
+        assertEquals(listOf(listOf("600519.SH")), staleFetcher.asked)
+        assertEquals(1, stale.data.fetched)
+    }
+
+    @Test
+    fun `升级前的老行没有明细字段 会被补抓一次`() = runTest {
+        val legacy = StockProfile("600519.SH", "贵州茅台", 1480.0, 1.0e12, 1.0e12, "白酒Ⅱ")
+        val store = FakeStore(mapOf("600519.SH" to StoredProfile(legacy, 900L)))
+        val fetcher = FakeFetcher(Outcome.Success(listOf(profile("600519.SH", price = 1481.06))))
+        val source = DbProfileSource(fetcher, store) { 1_000L }
+
+        source.snapshot(listOf("600519.SH"))
+
+        assertEquals(1, fetcher.calls)
+        assertEquals(9.9, store.rows.getValue("600519.SH").profile.prevClose)
     }
 
     @Test
