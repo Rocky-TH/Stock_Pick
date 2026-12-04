@@ -17,8 +17,19 @@ class ManageRepositoryStrategyTest {
         repo.load()
         val categories = repo.state.value.strategies.map { it.category }.distinct().sorted()
         assertEquals(StrategyCategory.entries.sorted(), categories)
-        // 条件筛选出厂关闭，其余四类默认启用
-        assertTrue(repo.state.value.strategies.filter { it.category != StrategyCategory.FILTER }.all { it.enabled })
+        // M10 起短线四件套是出厂启用项，条件筛选仍默认关闭
+        val enabled = repo.state.value.strategies.filter { it.enabled }
+        assertEquals(
+            listOf(
+                ManageDefaults.STRATEGY_PICK_BREAKOUT,
+                ManageDefaults.STRATEGY_SCORE_BREAKOUT,
+                ManageDefaults.STRATEGY_BUY_BREAKOUT,
+                ManageDefaults.STRATEGY_SELL_QUICK,
+            ).sorted(),
+            enabled.map { it.id }.sorted(),
+        )
+        // 每个类别最多一条启用，避免引擎取第一条的歧义
+        assertEquals(enabled.size, enabled.map { it.category }.distinct().size)
     }
 
     @Test
@@ -84,6 +95,6 @@ class ManageRepositoryStrategyTest {
         val repo = repository(store)
         repo.load()
         assertEquals(0, repo.state.value.pools.count { it.builtIn })
-        assertEquals(5, repo.state.value.strategies.count { it.builtIn })
+        assertEquals(9, repo.state.value.strategies.count { it.builtIn })
     }
 }

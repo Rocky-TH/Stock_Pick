@@ -24,6 +24,7 @@ class DbIntradaySourceTest {
     /** 同一天 10:30：盘中，要看 TTL。 */
     private val inSession = at(2026, 12, 4, 10, 30)
 
+    @Suppress("LongParameterList") // 测试里把年月日时分摊开写，比先拼字符串更直观
     private fun at(year: Int, month: Int, day: Int, hour: Int, minute: Int): Long =
         ZonedDateTime.of(year, month, day, hour, minute, 0, 0, zone).toInstant().toEpochMilli()
 

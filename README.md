@@ -6,10 +6,10 @@ A 股选股 Android App：接入行情平台获取准实时数据，用可配置
 
 ## 当前状态
 
-- 阶段：**M9 定时同步与分时/北向明细已完成并验证**（M8 的本地库保留；档案扩到 19 个行情字段，新增分时与北向持股两类数据，WorkManager 每 15 分钟只补缺失与过期部分）
+- 阶段：**M10 热门短线策略拆分与回测验证已完成**（M9 的定时同步保留；选股/买入/卖出/打分四类短线策略出厂即用，参数由 2026 年 11 月真实日线寻优，附逐 bar 回测引擎）
 - 代码：`gradle :app:assembleDebug test detekt` 在 JDK 17 + Android SDK 35 环境实跑通过，产物 `app/build/outputs/apk/debug/app-debug.apk`
-- 测试：205 条单元测试全绿（31 个测试类）；系统用例 47 条（有效 46 条、废弃 1 条）全部通过，报告见 `tests/system/reports/STR-20261203-01-M9.md`
-- 文档：场景功能描述 v2.5、开发规范、8 份功能块详细设计、M1/M2/M3A/M3B/M4/M5/M6/M7/M8/M9 设计文档均已完成
+- 测试：221 条单元测试全绿（33 个测试类）；系统用例 51 条（有效 50 条、废弃 1 条）全部通过，报告见 `tests/system/reports/STR-20261205-01-M10.md`
+- 文档：场景功能描述 v2.5、开发规范、8 份功能块详细设计、M1/M2/M3A/M3B/M4/M5/M6/M7/M8/M9/M10 设计文档均已完成
 
 ## 构建前置条件
 
@@ -215,6 +215,41 @@ M8 解决了「有本地库」，M9 解决「库里的数据会不会过时、�
 
 ![飞行模式下茅台详情：分时图与明细全部来自本地库](docs/preview-m9-offline.png)
 
+## 热门短线策略拆分与回测速览（M10）
+
+短线打法的骨架是「放量突破买、快打快跑卖、按突破强度排序」，拆成四张规则表，出厂即用（每类只启用一条）：
+
+- 选股「放量突破」：10 日新高 + 突破幅度 0.5%、量能 ≥2 倍、涨幅 2%~9.5%、**收盘分位 ≥0.85**（这一条把长上影的假突破剔掉）。
+- 买入「突破买入」：次日开盘入场，开盘高于信号收盘 5% 以上就放弃（追不进的不追）。
+- 卖出「短线快打」：止盈 +5.5%、硬止损 -8%、持仓 3 日、**跌破 5 日线离场**（真正的控亏手段，11 月破线 10 笔平均 -4.2%，硬止损只被打到 3 次）。
+- 打分「突破强度」：突破 30 / 量能爆发 35 / 动量 20 / 位置 15，老的四因子加权仍可选。
+
+回测引擎与 App 共用同一套规则判定，逐 bar 推进、次日开盘成交、双边成本 0.25%、涨停与高开都判放弃。2026 年 11 月（1012 只样本、20 个交易日）实测：
+
+| 口径 | 笔数 | 收益 ≥5% 占比 | 胜率 | 平均收益 |
+| --- | --- | --- | --- | --- |
+| 出厂参数 | 34 | **47.1%** | 61.8% | +0.70% |
+| 去掉收盘分位 | 110 | 41.8% | 50.0% | -0.57% |
+| 只留新高 + 涨幅区间 | 240 | 33.8% | 42.5% | -0.67% |
+| 同参数跑 10 月（样本外） | 24 | 25.0% | 37.5% | -0.85% |
+
+**「90% 的操作收益 ≥5%」做不到，原因在价格本身**：这 34 个信号入场后，5 个交易日内最高价摸到过 +5% 的只有 16 个（47.1%），放到 20 日也只有 17 个（50.0%）。任何止盈规则都超不过「曾经涨到过」的比例，要做到 90% 只能靠放大亏损、拉长持有，期望值会转负（止损放宽到 20% 时占比 51.5%、平均 -3.51%）。可行的目标：**≥5% 占比 45%~50%、胜率 ≥55%、平均每笔 ≥+0.5%**，并接受样本外月份会掉到 25% 上下。
+
+三步复现：
+
+```powershell
+gradle :domain:strategy:backtest -PbacktestArgs="--start 2026-11-02 --end 2026-11-30"
+gradle :domain:strategy:backtest -PbacktestArgs="--start 2026-10-01 --end 2026-10-31"
+gradle :domain:strategy:backtest -PbacktestArgs="--grid --start 2026-11-02 --end 2026-11-30"
+```
+
+![选股策略：放量突破六参数启用，均线突破自动停用](docs/preview-m10-pick.png)
+
+![买入「突破买入」与卖出「短线快打」](docs/preview-m10-buy-sell.png)
+
+![打分策略：突破强度启用，四因子加权停用](docs/preview-m10-strategy.png)
+
+![运行结果：规则文案与得分按突破/爆发展开](docs/preview-m10-run.png)
 ## 文档
 
 | 文档 | 路径 |
@@ -241,9 +276,10 @@ M8 解决了「有本地库」，M9 解决「库里的数据会不会过时、�
 | M7 设计 | `docs/design/DS-20261202-01-M7股票池搜索与条件筛选.md` |
 | M8 设计 | `docs/design/DS-20261202-02-M8本地股票数据库.md` |
 | M9 设计 | `docs/design/DS-20261203-01-M9定时同步与分时北向明细.md` |
+| M10 设计 | `docs/design/DS-20261205-01-M10热门短线策略拆分与回测验证.md` |
 | 界面截图 | `docs/preview-home-quote.png`（自选行情）<br>`docs/preview-quote-detail.png`（行情 K 线详情）<br>`docs/preview-pick-list.png`（选股结果）<br>`docs/preview-pick-detail.png`（个股详情）<br>`docs/preview-pick-only.png`（只看入选）<br>`docs/preview-market-debug.png`（行情自检）<br>`docs/preview-manage-source.png`（数据源页）<br>`docs/preview-manage-pool.png`（股票池）<br>`docs/preview-manage-strategy.png`（策略）<br>`docs/preview-market-custom.png`（自定义源接管报价）<br>`docs/preview-manage-source-json.png`（JSON 协议源）<br>`docs/preview-manage-cookie.png`（雪球凭证）<br>`docs/preview-manage-confirm.png`（删除确认） |
 | 系统测试用例库 | `tests/system/cases/INDEX.md` |
-| 系统测试报告 | `tests/system/reports/STR-20261203-01-M9.md`（M9）<br>`tests/system/reports/STR-20261202-02-M8.md`（M8）<br>`tests/system/reports/STR-20261202-01-M7.md`（M7）<br>`tests/system/reports/STR-20261201-01-M6.md`（M6）<br>`tests/system/reports/STR-20261130-01-M5.md`（M5）<br>`tests/system/reports/STR-20261129-01-M4.md`（M4）<br>`tests/system/reports/STR-20261127-02-M3B.md`（M3B）<br>`tests/system/reports/STR-20261127-01-M3A.md`（M3A）<br>`tests/system/reports/STR-20261125-01-M2R.md`（M2 修订）<br>`tests/system/reports/STR-20261123-01-M2.md`（M2）<br>`tests/system/reports/STR-20261121-01-M1.md`（M1） |
+| 系统测试报告 | `tests/system/reports/STR-20261205-01-M10.md`（M10）<br>`tests/system/reports/STR-20261203-01-M9.md`（M9）<br>`tests/system/reports/STR-20261202-02-M8.md`（M8）<br>`tests/system/reports/STR-20261202-01-M7.md`（M7）<br>`tests/system/reports/STR-20261201-01-M6.md`（M6）<br>`tests/system/reports/STR-20261130-01-M5.md`（M5）<br>`tests/system/reports/STR-20261129-01-M4.md`（M4）<br>`tests/system/reports/STR-20261127-02-M3B.md`（M3B）<br>`tests/system/reports/STR-20261127-01-M3A.md`（M3A）<br>`tests/system/reports/STR-20261125-01-M2R.md`（M2 修订）<br>`tests/system/reports/STR-20261123-01-M2.md`（M2）<br>`tests/system/reports/STR-20261121-01-M1.md`（M1） |
 
 ## 下一步
 

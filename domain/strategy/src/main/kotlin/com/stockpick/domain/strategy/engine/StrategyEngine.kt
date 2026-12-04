@@ -34,11 +34,12 @@ object StrategyEngine {
         }
         val close = bars.last().close
         val changePct = Indicators.changeRatio(close, bars[bars.size - 2].close) * PERCENT
-        val metrics = FactorCalculator.metrics(bars)
+        val priorDays = if (rules.pick.lookback > 0) rules.pick.lookback else FactorCalculator.PRIOR_HIGH_DEFAULT
+        val metrics = FactorCalculator.metrics(bars, priorDays)
         val score = FactorCalculator.score(metrics, rules.score)
         val filterNote = FilterEvaluator.reject(metrics, changePct, rules.filter)
         val signals = buildList {
-            if (RuleEvaluator.pickPassed(metrics, close, rules.pick)) add(SignalTag.PICK)
+            if (RuleEvaluator.pickPassed(bars, metrics, close, changePct, rules.pick)) add(SignalTag.PICK)
             if (RuleEvaluator.buyHit(metrics, close, rules.buy)) add(SignalTag.BUY)
             addAll(RuleEvaluator.sellHits(bars, rules.sell, costPrice))
         }

@@ -13,12 +13,36 @@ class ManageDefaultsMergeTest {
     )
 
     @Test
-    fun `merge 补齐五个内置策略且不预置股票池`() {
+    fun `merge 补齐九个内置策略且不预置股票池`() {
         val merged = ManageDefaults.merge(emptySnapshot())
-        assertEquals(5, merged.strategies.size)
+        assertEquals(9, merged.strategies.size)
         assertTrue(merged.pools.isEmpty())
         // 条件筛选出厂默认关闭：不能一装好就悄悄把票筛没
         assertTrue(merged.strategies.none { it.category == StrategyCategory.FILTER && it.enabled })
+    }
+
+    @Test
+    fun `旧的四条默认策略没改过参数就让位给短线四件套`() {
+        val legacy = ManageDefaults.strategies()
+            .filter { it.id in setOf(ManageDefaults.STRATEGY_PICK_MA, ManageDefaults.STRATEGY_BUY_PULLBACK) }
+            .map { it.copy(enabled = true) }
+        val merged = ManageDefaults.merge(emptySnapshot().copy(strategies = legacy))
+        assertTrue(merged.strategies.none { it.id == ManageDefaults.STRATEGY_PICK_MA && it.enabled })
+        assertTrue(merged.strategies.first { it.id == ManageDefaults.STRATEGY_PICK_BREAKOUT }.enabled)
+    }
+
+    @Test
+    fun `用户改过参数的旧策略保持原样并不被新预设顶掉`() {
+        val edited = ManageDefaults.strategies()
+            .first { it.id == ManageDefaults.STRATEGY_PICK_MA }
+            .copy(enabled = true, params = mapOf("周期" to "30", "突破幅度" to "2%"))
+        val merged = ManageDefaults.merge(emptySnapshot().copy(strategies = listOf(edited)))
+        val pick = merged.strategies.first { it.id == ManageDefaults.STRATEGY_PICK_MA }
+        assertTrue(pick.enabled)
+        assertEquals("30", pick.params["周期"])
+        // 同类只有一条启用：用户改过的那条说了算
+        val enabledPicks = merged.strategies.filter { it.category == StrategyCategory.PICK && it.enabled }
+        assertEquals(listOf(ManageDefaults.STRATEGY_PICK_MA), enabledPicks.map { it.id })
     }
 
     @Test

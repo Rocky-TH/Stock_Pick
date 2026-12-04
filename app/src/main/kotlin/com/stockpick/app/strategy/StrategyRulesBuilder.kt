@@ -3,6 +3,7 @@ package com.stockpick.app.strategy
 import com.stockpick.core.common.Outcome
 import com.stockpick.domain.manage.model.StrategyCategory
 import com.stockpick.domain.manage.model.StrategyItem
+import com.stockpick.domain.strategy.model.BuyMode
 import com.stockpick.domain.strategy.model.BuyRules
 import com.stockpick.domain.strategy.model.FilterRules
 import com.stockpick.domain.strategy.model.PickRules
@@ -35,12 +36,24 @@ object StrategyRulesBuilder {
     fun describe(rules: StrategyRules): String {
         val parts = mutableListOf<String>()
         if (rules.pick.enabled) {
-            parts += "选股 ${rules.pick.period}日突破${trim(rules.pick.breakoutPct)}%"
+            parts += if (rules.pick.lookback > 0) {
+                "选股 ${rules.pick.lookback}日新高+${trim(rules.pick.breakoutPct)}%"
+            } else {
+                "选股 ${rules.pick.period}日突破${trim(rules.pick.breakoutPct)}%"
+            }
+            if (rules.pick.volumeMultiple > 0) parts += "量能≥${trim(rules.pick.volumeMultiple)}倍"
+            if (rules.pick.closePosMin > 0) parts += "收盘分位≥${trim(rules.pick.closePosMin)}"
         }
         filterText(rules.filter)?.let(parts::add)
-        if (rules.buy.enabled) parts += "回踩${trim(rules.buy.pullbackPct)}%"
+        if (rules.buy.enabled) {
+            parts += when (rules.buy.mode) {
+                BuyMode.NEXT_OPEN -> "次日开盘买(高开>${trim(rules.buy.maxGapPct)}%放弃)"
+                BuyMode.PULLBACK -> "回踩${trim(rules.buy.pullbackPct)}%"
+            }
+        }
         if (rules.sell.enabled) {
             parts += "止损${trim(rules.sell.stopLossPct)}%/止盈${trim(rules.sell.takeProfitPct)}%"
+            if (rules.sell.breakMaDays > 0) parts += "破${rules.sell.breakMaDays}日线离场"
         }
         parts += "权重 ${weightText(rules.score)}"
         return parts.joinToString(" · ")
@@ -61,10 +74,15 @@ object StrategyRulesBuilder {
         return "筛选 ${parts.joinToString("/")}"
     }
 
-    /** 四因子权重，管理页改了这里会同步变，便于核对"改参数是否真的生效"。 */
-    private fun weightText(score: ScoreRules): String =
-        "趋势${trim(score.trendWeight)}/动量${trim(score.momentumWeight)}" +
-            "/量能${trim(score.volumeWeight)}/位置${trim(score.positionWeight)}"
+    /** 打分维度权重，管理页改了这里会同步变，便于核对"改参数是否真的生效"。 */
+    private fun weightText(score: ScoreRules): String = buildList {
+        if (score.trendWeight > 0) add("趋势${trim(score.trendWeight)}")
+        if (score.momentumWeight > 0) add("动量${trim(score.momentumWeight)}")
+        if (score.volumeWeight > 0) add("量能${trim(score.volumeWeight)}")
+        if (score.positionWeight > 0) add("位置${trim(score.positionWeight)}")
+        if (score.breakoutWeight > 0) add("突破${trim(score.breakoutWeight)}")
+        if (score.surgeWeight > 0) add("爆发${trim(score.surgeWeight)}")
+    }.joinToString("/")
 
     private fun enabled(strategies: List<StrategyItem>, category: StrategyCategory): StrategyItem? =
         strategies.firstOrNull { it.category == category && it.enabled }

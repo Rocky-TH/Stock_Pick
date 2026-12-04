@@ -37,7 +37,7 @@ fun StrategyTab(ctx: ManagerContext, snapshot: ManageSnapshot) {
     ) {
         SectionHeader(
             "策略管理",
-            "五类策略按顺序参与运行：选股命中后再过条件筛选，最后按「四因子加权」的趋势/动量/量能/位置定得分与排序，改完重跑即生效",
+            "五类策略按顺序参与运行：选股命中后再过条件筛选，最后按启用的打分策略（四因子加权或突破强度）定得分与排序，改完重跑即生效",
         )
         StrategyCategory.entries.forEach { category ->
             val items = snapshot.strategies.filter { it.category == category }

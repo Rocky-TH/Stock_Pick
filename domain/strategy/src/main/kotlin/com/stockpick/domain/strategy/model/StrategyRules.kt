@@ -1,35 +1,72 @@
 package com.stockpick.domain.strategy.model
 
-/** 选股规则：收盘价突破 N 日均线一定幅度，且中短期均线多头。对应内置「均线突破」。 */
+/**
+ * 选股规则：两种口径，参数缺省时保持旧的「均线突破」行为。
+ *
+ * - 均线突破：收盘高于 [period] 日均线 [breakoutPct]% 且 MA5 > MA20。
+ * - 新高突破（[lookback] > 0）：收盘高于前 [lookback] 日最高价 [breakoutPct]%，
+ *   并可叠加量能倍数、当日涨幅区间、收盘分位三个过滤，对应「放量突破」。
+ */
 data class PickRules(
     val enabled: Boolean = true,
     val period: Int = 20,
     val breakoutPct: Double = 3.0,
+    /** >0 时改用「前 N 日最高价」判定突破；0 表示沿用均线突破。 */
+    val lookback: Int = 0,
+    /** >0 时要求当日量能 ≥ 该倍数 × 20 日均量。 */
+    val volumeMultiple: Double = 0.0,
+    /** 当日涨幅下限（%），null 表示不限。 */
+    val changeMinPct: Double? = null,
+    /** 当日涨幅上限（%），用于避开涨停追高。 */
+    val changeMaxPct: Double? = null,
+    /** >0 时要求收盘位于当日振幅的该分位以上（0.7 = 收盘在上 30%）。 */
+    val closePosMin: Double = 0.0,
 )
 
-/**
- * 打分权重：趋势 35 / 动量 25 / 量能 20 / 位置 20，合计 100。
- * 与管理页「四因子加权」的键一一对应（趋势/动量/量能/位置），改权重会直接改变排序。
- */
+/** 打分权重：四因子之外可再加「突破强度」与「量能爆发」两维，权重为 0 时不参与。 */
 data class ScoreRules(
     val trendWeight: Double = 35.0,
     val momentumWeight: Double = 25.0,
     val volumeWeight: Double = 20.0,
     val positionWeight: Double = 20.0,
+    /** 突破强度：收盘相对前 N 日最高价的超出幅度。 */
+    val breakoutWeight: Double = 0.0,
+    /** 量能爆发：当日量能 / 20 日均量，超过 1 倍开始得分。 */
+    val surgeWeight: Double = 0.0,
 )
 
-/** 买入规则：回踩 5 日均线 N% 且仍在 20 日均线上方。对应内置「回踩买入」。 */
+/** 买入方式：回踩均线，或突破信号的次日开盘直接买。 */
+enum class BuyMode(val label: String) {
+    PULLBACK("回踩买入"),
+    NEXT_OPEN("次日开盘"),
+}
+
+/**
+ * 买入规则。
+ *
+ * [BuyMode.NEXT_OPEN] 只描述执行口径（次日开盘、高开超过 [maxGapPct] 放弃），
+ * 不再额外产生「回踩买点」信号——选股信号本身就是买点。
+ */
 data class BuyRules(
     val enabled: Boolean = true,
     val pullbackPct: Double = 3.0,
+    val mode: BuyMode = BuyMode.PULLBACK,
+    /** 次日开盘高于信号日收盘的幅度上限（%），超过视为追不进。 */
+    val maxGapPct: Double = 5.0,
 )
 
-/** 卖出规则：以 [holdingDays] 前的收盘价为模拟成本，触发止损/止盈。对应内置「止损止盈」。 */
+/**
+ * 卖出规则：止损/止盈/最长持有天数，可选「收盘跌破 N 日线离场」。
+ *
+ * [holdingDays] 同时充当没有真实持仓成本时的模拟成本回看天数；
+ * [breakMaDays] > 0 时，收盘跌破该均线即视为离场信号。
+ */
 data class SellRules(
     val enabled: Boolean = true,
     val stopLossPct: Double = 8.0,
     val takeProfitPct: Double = 15.0,
     val holdingDays: Int = 20,
+    val breakMaDays: Int = 0,
 )
 
 /** 一次策略运行使用的四条规则，全部来自管理页当前启用状态。 */
@@ -43,10 +80,11 @@ data class StrategyRules(
 
 /** 命中信号，UI 只按标签展示，不用自己拼文案。 */
 enum class SignalTag(val label: String) {
-    PICK("均线突破"),
+    PICK("突破信号"),
     BUY("回踩买点"),
     SELL_STOP("触发止损"),
     SELL_TAKE("触发止盈"),
+    SELL_BREAK("跌破均线"),
 }
 
 /** 计算出的指标，结果详情弹窗直接展示。 */
@@ -62,6 +100,14 @@ data class StrategyMetrics(
     val amount: Double = 0.0,
     /** 距 60 日最高收盘的回撤（%）。 */
     val drawdownPct: Double = 0.0,
+    /** 前 N 日最高价（不含当日），新高突破用；0 表示数据不足。 */
+    val priorHigh: Double = 0.0,
+    /** 20 日均量（手），量能倍数用。 */
+    val avgVolume20: Double = 0.0,
+    /** 收盘在当日振幅中的位置（0=最低，1=最高）。 */
+    val closePos: Double = 0.0,
+    /** 最后一根收盘价，突破强度得分用。 */
+    val close: Double = 0.0,
 )
 
 /**

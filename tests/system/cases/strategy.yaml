@@ -322,3 +322,82 @@
   last_run: 2026-12-02
   last_result: 通过
   evidence: docs/preview-m7-strategy-2row.png、docs/preview-m7-run-mypool.png
+- id: STC-STR-017
+  title: 出厂四类短线策略齐备且每类仅一条启用
+  requirement: REQ-20261205-01
+  scenario: S-05、S-07
+  priority: P0
+  preconditions:
+    - 全新安装或从未改过策略参数
+  steps:
+    - 我的 → 策略参数 → 策略
+    - 依次查看 选股 / 买入 / 卖出 / 打分 四组
+  expected:
+    - 选股启用「放量突破」（突破天数 10、突破幅度 0.5%、量能倍数 2.0、涨幅 2~9.5、收盘分位 0.85），均线突破停用
+    - 买入启用「突破买入」（次日开盘、最大高开 5%），回踩买入停用
+    - 卖出启用「短线快打」（止盈 +5.5%、止损 -8%、持仓 3 日、跌破 5 日线）
+    - 打分启用「突破强度」（突破 30、量能爆发 35、动量 20、位置 15），四因子加权停用
+    - 每组均只有一条处于启用态
+  automated: true
+  last_run: 2026-12-05
+  last_result: 通过
+  evidence: docs/preview-m10-pick.png、docs/preview-m10-buy-sell.png、docs/preview-m10-strategy.png
+
+- id: STC-STR-018
+  title: 老配置升级时未改参数的旧策略让位、改过参数的保留
+  requirement: REQ-20261205-01
+  scenario: S-07
+  priority: P0
+  preconditions:
+    - 已有旧版配置：均线突破/回踩买入/止损止盈为出厂参数且启用；四因子加权被用户改过参数且启用；另有自建 MySell
+  steps:
+    - 覆盖安装 M10 版本并进入策略页
+    - 逐组核对启用项，再对比四因子加权的参数
+  expected:
+    - 均线突破、回踩买入、止损止盈被停用，由放量突破/突破买入/短线快打接管
+    - 四因子加权参数原样保留、仍启用，突破强度自动停用（同类不双开）
+    - 自建 MySell 不受影响
+  automated: true
+  last_run: 2026-12-05
+  last_result: 通过
+  evidence: docs/design/DS-20261205-01-M10热门短线策略拆分与回测验证.md 第 4.1 节
+
+- id: STC-STR-019
+  title: 规则文案与打分随新策略变化并落盘
+  requirement: REQ-20261205-01
+  scenario: S-07、S-08
+  priority: P1
+  preconditions:
+    - 四类出厂策略已启用，MyPool 已入池
+  steps:
+    - 选股页选 MyPool、数量 10，运行策略
+    - 查看摘要行、结果得分与「触发止损」标记
+    - 读取 files/strategy/last-run.json 的 rulesText
+  expected:
+    - 摘要行为「选股 10日新高+0.5% · 量能≥2倍 · 收盘分位≥0.85 · 次日开盘买(高开>5%放弃) · 止损8%/止盈5.5% · 破5日线离场 · 权重 动量20/位置15/突破30/爆发35」
+    - 得分按突破/爆发新权重重排（茅台 30、工行 25、建行 24）
+    - last-run.json 的 rulesText 与界面完全一致
+  automated: false
+  last_run: 2026-12-05
+  last_result: 通过
+  evidence: docs/preview-m10-run.png
+
+- id: STC-STR-020
+  title: 回测 CLI 复现 11 月成绩与参数网格
+  requirement: REQ-20261205-01
+  scenario: S-05
+  priority: P1
+  preconditions:
+    - tests/backtest/data/klines_2026.csv 已生成
+  steps:
+    - 运行 backtest 任务，窗口 2026-11-02~2026-11-30
+    - 运行同一窗口的 --grid
+    - 运行 2026-10-01~2026-10-31 作样本外
+  expected:
+    - 11 月 34 笔、≥5% 占比 47.1%、胜率 61.8%、平均 +0.70%
+    - 网格 4608 组中按 ≥5% 最优同为 47.1%
+    - 10 月 24 笔、25.0%、-0.85%，且与 11 月差距被如实记录
+  automated: true
+  last_run: 2026-12-05
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261205-01-M10.md 第 3 节

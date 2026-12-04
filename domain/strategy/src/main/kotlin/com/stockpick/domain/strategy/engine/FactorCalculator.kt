@@ -5,13 +5,20 @@ import com.stockpick.domain.strategy.model.ScoreRules
 import com.stockpick.domain.strategy.model.StrategyMetrics
 
 /**
- * 技术因子计算：趋势、5 日动量、量比、60 日位置。
+ * 技术因子计算：趋势、5 日动量、量比、60 日位置，外加「突破强度」与「量能爆发」两维。
  * 每个因子先归一化到 0..100，再按权重加权，避免不同量纲直接相加。
  */
 object FactorCalculator {
     const val SHORT_MA = 5
     const val MID_MA = 20
     const val LONG_MA = 60
+    const val PRIOR_HIGH_DEFAULT = 15
+
+    /** 突破强度归一化：收盘高出前高 5% 记满分。 */
+    private const val BREAKOUT_FULL = 0.05
+
+    /** 量能爆发归一化：当日量能达到 20 日均量的 3 倍记满分。 */
+    private const val SURGE_SPAN = 2.0
     private const val MOMENTUM_LOOKBACK = 5
     private const val PERCENT = 100.0
     private const val TREND_FULL = 0.10
@@ -25,7 +32,7 @@ object FactorCalculator {
     private const val POSITION_MID = 0.5
 
     /** 需要至少 [LONG_MA] + 2 根才能算齐 60 日指标与当日涨跌。 */
-    fun metrics(bars: List<DailyBar>): StrategyMetrics {
+    fun metrics(bars: List<DailyBar>, priorHighDays: Int = PRIOR_HIGH_DEFAULT): StrategyMetrics {
         val close = bars.last().close
         val ma5 = Indicators.ma(bars, SHORT_MA) ?: close
         val ma20 = Indicators.ma(bars, MID_MA) ?: close
@@ -37,6 +44,7 @@ object FactorCalculator {
         val position = if (high > low) (close - low) / (high - low) else POSITION_MID
         val momentum = Indicators.changeRatio(close, bars[bars.size - MOMENTUM_LOOKBACK].close)
         val drawdown = Indicators.changeRatio(close, high) * PERCENT
+        val priorHigh = Indicators.priorHigh(bars, priorHighDays.coerceAtLeast(1)) ?: 0.0
         return StrategyMetrics(
             ma5 = ma5,
             ma20 = ma20,
@@ -47,21 +55,37 @@ object FactorCalculator {
             trend = Indicators.changeRatio(close, ma20),
             amount = bars.last().amount,
             drawdownPct = drawdown,
+            priorHigh = priorHigh,
+            avgVolume20 = Indicators.averageVolume(bars, MID_MA),
+            closePos = Indicators.closePosition(bars.last()),
+            close = close,
         )
     }
 
-    /** 四因子加权得分，0..100；权重合计为 0 时回落到默认权重。 */
+    /** 加权得分，0..100；权重合计为 0 时返回 0。 */
     fun score(metrics: StrategyMetrics, rules: ScoreRules): Double {
         val weights = listOf(
             rules.trendWeight to trendScore(metrics.trend),
             rules.momentumWeight to momentumScore(metrics.momentum5),
             rules.volumeWeight to volumeScore(metrics.volRatio),
             rules.positionWeight to positionScore(metrics.position),
+            rules.breakoutWeight to breakoutScore(metrics),
+            rules.surgeWeight to surgeScore(metrics.volRatio),
         )
         val totalWeight = weights.sumOf { it.first }
         if (totalWeight <= 0.0) return 0.0
         return weights.sumOf { it.first * it.second } / totalWeight
     }
+
+    /** 突破强度：收盘相对前高的超出幅度，未突破记 0。 */
+    private fun breakoutScore(metrics: StrategyMetrics): Double {
+        if (metrics.priorHigh <= 0.0 || metrics.close <= 0.0) return 0.0
+        val gap = metrics.close / metrics.priorHigh - 1.0
+        return Indicators.clamp(gap / BREAKOUT_FULL, 0.0, 1.0) * PERCENT
+    }
+
+    private fun surgeScore(volRatio: Double): Double =
+        Indicators.clamp((volRatio - VOL_RATIO_FLOOR) / SURGE_SPAN, 0.0, 1.0) * PERCENT
 
     private fun trendScore(trend: Double): Double =
         Indicators.clamp(trend / TREND_FULL, 0.0, 1.0) * PERCENT
