@@ -95,6 +95,14 @@ object RuleParams {
             maxDrawdownPct = number(params, listOf("回撤上限", "回撤上限(%)", "drawdown"))?.let(::positive)
                 ?: 0.0,
             requireBull = flag(params, listOf("均线多头", "多头", "bull")),
+            minTurnoverRate = number(params, listOf("换手率下限", "换手率下限(%)", "换手率", "turnover"))?.let(::positive)
+                ?: 0.0,
+            maxTurnoverRate = number(params, listOf("换手率上限", "换手率上限(%)", "turnoverMax"))?.let(::positive)
+                ?: 0.0,
+            minPe = number(params, listOf("PE下限", "市盈率下限", "peMin")) ?: 0.0,
+            maxPe = number(params, listOf("PE上限", "市盈率上限", "peMax")) ?: 0.0,
+            minPb = number(params, listOf("PB下限", "市净率下限", "pbMin")) ?: 0.0,
+            maxPb = number(params, listOf("PB上限", "市净率上限", "pbMax")) ?: 0.0,
         )
     }
 

@@ -124,7 +124,7 @@ class MainActivity : ComponentActivity() {
         val history = remember {
             RunHistoryStore(File(applicationContext.filesDir, "${RunHistoryStore.DIR}/${RunHistoryStore.FILE_NAME}"))
         }
-        val runner = remember { StrategyRunner(manageRepository, stockUniverse, klineSource) }
+        val runner = remember { StrategyRunner(manageRepository, stockUniverse, klineSource, stockProfiles) }
         val holdingDeps = remember { HoldingDeps(manageRepository, sourceRouter, stockUniverse, klineSource, details) }
         val manageState by manageRepository.state.collectAsState()
         val watchlist = remember(manageState.pools) {

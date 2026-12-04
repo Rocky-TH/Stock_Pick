@@ -65,6 +65,7 @@ fun StrategyTab(ctx: ManagerContext, snapshot: ManageSnapshot) {
                 ctx.run(scope) { ctx.repository.createStrategy(category, draft.name, draft.params) }
             },
             onDismiss = { adding = null },
+            hint = category.hint(),
         )
     }
     editing?.let { item ->
@@ -76,6 +77,7 @@ fun StrategyTab(ctx: ManagerContext, snapshot: ManageSnapshot) {
                 ctx.run(scope) { ctx.repository.updateStrategy(item.id, draft.name, draft.params) }
             },
             onDismiss = { editing = null },
+            hint = item.category.hint(),
         )
     }
     deleting?.let { item ->
@@ -122,6 +124,19 @@ private fun StrategyRowRow(item: StrategyItem, actions: StrategyActions) {
             onAdd = actions.onAdd,
         ),
     )
+}
+
+/**
+ * 编辑弹窗里的键提示。
+ *
+ * 条件筛选的键最多、最容易记错，直接列出来；其他类别参数少，弹窗保持干净。
+ */
+private fun StrategyCategory.hint(): String? = if (this == StrategyCategory.FILTER) {
+    "可用键：成交额下限(亿) / 成交额上限(亿) / 涨幅下限 / 涨幅上限 / 量比下限 / 回撤上限 / " +
+        "换手率下限 / 换手率上限 / PE下限 / PE上限 / PB下限 / PB上限 / 均线多头(是|否)。" +
+        "0 或不填 = 该条件不启用；换手率/PE/PB 取自本地行情档案，缺失按不通过处理。"
+} else {
+    null
 }
 
 

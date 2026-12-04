@@ -27,5 +27,14 @@ interface StockProfileSource {
 
     suspend fun stats(): ProfileStats
 
+    /**
+     * 只读本地库：按代码点查档案，**不联网、不补抓**。
+     *
+     * 条件筛选要用换手率 / PE / PB，但这些字段不在日线里；策略跑批时不能因为缺几行档案
+     * 就顺手发几百个请求，所以单独开一个纯读接口，缺失的代码不出现在返回里。
+     */
+    suspend fun cached(codes: List<String>): Map<String, com.stockpick.domain.market.model.StockProfile> =
+        emptyMap()
+
     suspend fun clear()
 }

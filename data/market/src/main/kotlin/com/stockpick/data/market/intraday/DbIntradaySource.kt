@@ -45,6 +45,12 @@ class DbIntradaySource(
             }
         }
 
+    /** 股票池关掉「保留本地数据」时清掉该池的分时；下次打开详情会重新联网补。 */
+    override suspend fun purge(codes: List<String>) = withContext(Dispatchers.IO) {
+        if (codes.isEmpty()) return@withContext
+        store.deleteSeries(codes)
+    }
+
     /** 最近交易日的数据 + 非交易时段 = 永久新鲜；交易时段内按 TTL 判。 */
     private fun fresh(stored: IntradaySeries): Boolean {
         val now = clock()

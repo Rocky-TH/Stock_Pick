@@ -3,6 +3,7 @@ package com.stockpick.domain.strategy.engine
 import com.stockpick.core.common.AppError
 import com.stockpick.core.common.Outcome
 import com.stockpick.domain.strategy.model.KlineSeries
+import com.stockpick.domain.strategy.model.QuoteFacts
 import com.stockpick.domain.strategy.model.SignalTag
 import com.stockpick.domain.strategy.model.StrategyResult
 import com.stockpick.domain.strategy.model.StrategyRules
@@ -19,11 +20,14 @@ object StrategyEngine {
 
     /**
      * @param costPrice 持仓成本：非空时卖出信号与盈亏都按它算；为空则用 holdingDays 前收盘模拟。
+     * @param facts 行情档案侧的换手率/PE/PB，条件筛选用到；缺省表示库里没有，判定时按「缺失」处理。
      */
+    @Suppress("LongParameterList") // 日线、规则、成本、档案快照四个入参互不重叠，打包反而多一层
     fun evaluate(
         series: KlineSeries,
         rules: StrategyRules = StrategyRules(),
         costPrice: Double? = null,
+        facts: QuoteFacts = QuoteFacts(),
     ): Outcome<StrategyResult> {
         val bars = series.bars
         val need = maxOf(MIN_BARS, rules.pick.period + 2)
@@ -37,7 +41,7 @@ object StrategyEngine {
         val priorDays = if (rules.pick.lookback > 0) rules.pick.lookback else FactorCalculator.PRIOR_HIGH_DEFAULT
         val metrics = FactorCalculator.metrics(bars, priorDays)
         val score = FactorCalculator.score(metrics, rules.score)
-        val filterNote = FilterEvaluator.reject(metrics, changePct, rules.filter)
+        val filterNote = FilterEvaluator.reject(metrics, changePct, rules.filter, facts)
         val signals = buildList {
             if (RuleEvaluator.pickPassed(bars, metrics, close, changePct, rules.pick)) add(SignalTag.PICK)
             if (RuleEvaluator.buyHit(metrics, close, rules.buy)) add(SignalTag.BUY)

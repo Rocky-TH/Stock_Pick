@@ -5,6 +5,7 @@ import com.stockpick.domain.strategy.engine.StrategyEngine
 import com.stockpick.domain.strategy.model.DailyBar
 import com.stockpick.domain.strategy.model.FilterRules
 import com.stockpick.domain.strategy.model.KlineSeries
+import com.stockpick.domain.strategy.model.QuoteFacts
 import com.stockpick.domain.strategy.model.RuleParams
 import com.stockpick.domain.strategy.model.StrategyMetrics
 import com.stockpick.domain.strategy.model.StrategyRules
@@ -56,6 +57,7 @@ private fun bar(date: LocalDate, close: Double, volume: Long) = DailyBar(
     amount = close * volume * 100,
 )
 
+@Suppress("TooManyFunctions") // 每个筛选维度一条用例，拆类后反而看不清条件全集
 class FilterEvaluatorTest {
     @Test
     fun `未启用的条件一律放行`() {
@@ -139,5 +141,68 @@ class FilterEvaluatorTest {
         // 只写"均线多头=0"时其它条件为空，不应改变结果
         val off = RuleParams.filter(mapOf("均线多头" to "0"))
         assertFalse(off.anyCondition)
+    }
+
+    @Test
+    fun `换手率区间按百分比判定`() {
+        val rules = FilterRules(enabled = true, minTurnoverRate = 3.0, maxTurnoverRate = 15.0)
+        assertEquals("换手率 1.2% < 3.0%", FilterEvaluator.reject(metrics(), 1.0, rules, QuoteFacts(1.2)))
+        assertEquals("换手率 22.5% > 15.0%", FilterEvaluator.reject(metrics(), 1.0, rules, QuoteFacts(22.5)))
+        assertNull(FilterEvaluator.reject(metrics(), 1.0, rules, QuoteFacts(6.4)))
+    }
+
+    @Test
+    fun `换手率缺失给出缺失理由而不是数值比较`() {
+        val rules = FilterRules(enabled = true, minTurnoverRate = 3.0)
+        assertEquals("换手率缺失", FilterEvaluator.reject(metrics(), 1.0, rules, QuoteFacts()))
+    }
+
+    @Test
+    fun `PE 上限能排除高估值 负 PE 按数值比较`() {
+        val rules = FilterRules(enabled = true, maxPe = 30.0)
+        assertEquals("PE 68.0 > 30.0", FilterEvaluator.reject(metrics(), 1.0, rules, QuoteFacts(pe = 68.0)))
+        assertNull(FilterEvaluator.reject(metrics(), 1.0, rules, QuoteFacts(pe = 18.5)))
+        // 亏损股 PE 为负，低于上限，放行
+        assertNull(FilterEvaluator.reject(metrics(), 1.0, rules, QuoteFacts(pe = -12.0)))
+        // PE=0 视为库里没有
+        assertEquals("PE 缺失", FilterEvaluator.reject(metrics(), 1.0, rules, QuoteFacts(pe = 0.0)))
+    }
+
+    @Test
+    fun `PB 区间用两位小数`() {
+        val rules = FilterRules(enabled = true, minPb = 1.0, maxPb = 5.0)
+        assertEquals("PB 0.85 < 1.00", FilterEvaluator.reject(metrics(), 1.0, rules, QuoteFacts(pb = 0.85)))
+        assertEquals("PB 7.20 > 5.00", FilterEvaluator.reject(metrics(), 1.0, rules, QuoteFacts(pb = 7.2)))
+        assertNull(FilterEvaluator.reject(metrics(), 1.0, rules, QuoteFacts(pb = 2.4)))
+    }
+
+    @Test
+    fun `估值条件按管理页键名解析并参与淘汰`() {
+        val rules = RuleParams.filter(
+            mapOf(
+                "换手率下限" to "3",
+                "换手率上限" to "12",
+                "PE上限" to "40",
+                "PB下限" to "1.2",
+            ),
+        )
+        assertTrue(rules.quoteCondition)
+        assertEquals(3.0, rules.minTurnoverRate)
+        assertEquals(12.0, rules.maxTurnoverRate)
+        assertEquals(40.0, rules.maxPe)
+        assertEquals(1.2, rules.minPb)
+        assertTrue(rules.anyCondition)
+
+        val engine = StrategyEngine.evaluate(
+            series(11.0, volumes = 5_000L),
+            StrategyRules(
+                pick = com.stockpick.domain.strategy.model.PickRules(enabled = false),
+                filter = rules,
+            ),
+            facts = QuoteFacts(turnoverRate = 1.1, pe = 18.0, pb = 1.8),
+        )
+        val result = (engine as com.stockpick.core.common.Outcome.Success).data
+        assertFalse(result.passed)
+        assertTrue(result.filterNote?.contains("换手率") == true)
     }
 }

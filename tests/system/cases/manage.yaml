@@ -427,3 +427,24 @@
   last_run: 2026-12-05
   last_result: 通过
   evidence: docs/preview-m9-offline.png
+
+- id: STC-MGT-023
+  title: 池「保留本地数据」开关控制分时同步与清理
+  requirement: REQ-20261205-02
+  scenario: S-06
+  priority: P0
+  preconditions:
+    - MyPool 含 10 只，库内分时覆盖 17 只（池内 + 池外自选/持仓）
+  steps:
+    - 股票池页关闭 MyPool 的「保留本地数据」，确认说明文案变为「不同步分时，库里已有分时会被清掉」
+    - 缓存页「立即同步」，查 intraday 覆盖数与剩余代码
+    - 重新打开开关再同步一次
+  expected:
+    - 关闭后分时覆盖 17 → 7，剩余恰为池外代码
+    - 重新打开后提示「分时命中 10/新抓 0（1 个池）」，覆盖回到 17
+    - manage.json 中该池出现 keepLocalData:false，改回后为 true
+  automated: false
+  last_run: 2026-12-05
+  last_result: 通过
+  evidence: docs/preview-m11-pool-off.png、docs/preview-m11-sync-purge.png
+

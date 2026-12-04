@@ -401,3 +401,24 @@
   last_run: 2026-12-05
   last_result: 通过
   evidence: tests/system/reports/STR-20261205-01-M10.md 第 3 节
+
+- id: STC-STR-021
+  title: 换手率 / PE / PB 参与条件筛选并给出淘汰理由
+  requirement: REQ-20261205-02
+  scenario: S-02、S-07
+  priority: P0
+  preconditions:
+    - 条件筛选启用，参数含 turnover=5、peMax=20、pbMax=3
+    - 档案库已覆盖待选代码（含换手率 / PE / PB）
+  steps:
+    - 管理中心 → 策略 → 条件筛选 → 编辑，确认参数框下方出现可用键提示
+    - 追加三维度参数并保存
+    - 选股页运行策略，点开任一只被淘汰的票看详情底部
+  expected:
+    - 摘要行出现「换手率≥5%/PE≤20/PB≤3」
+    - 详情底部出现「条件筛选未通过：换手率 0.5% < 5.0%；PE 22.0 > 20.0；PB 6.97 > 3.00」
+    - 档案里缺字段时理由为「换手率缺失」而不是数值比较
+  automated: false
+  last_run: 2026-12-05
+  last_result: 通过
+  evidence: docs/preview-m11-filter-summary.png、docs/preview-m11-filter-reason.png

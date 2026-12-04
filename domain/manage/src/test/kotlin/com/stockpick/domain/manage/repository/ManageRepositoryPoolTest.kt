@@ -6,6 +6,7 @@ import com.stockpick.domain.manage.model.PoolKind
 import com.stockpick.domain.manage.model.StockPool
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -126,5 +127,33 @@ class ManageRepositoryPoolTest {
         assertTrue(repo.setPoolSymbols(pool.id, "000001, 300750.SZ") is Outcome.Success)
         val updated = repo.state.value.pools.first { it.id == pool.id }
         assertEquals(listOf("000001.SZ", "300750.SZ"), updated.symbols)
+    }
+
+    @Test
+    fun `新建池默认保留本地数据`() = runTest {
+        val repo = repository()
+        repo.load()
+        repo.createPool("默认", PoolKind.CUSTOM, "600519")
+        assertTrue(repo.state.value.pools.first { it.name == "默认" }.keepLocalData)
+    }
+
+    @Test
+    fun `可以关掉池的本地数据保留并落盘`() = runTest {
+        val store = FakeManageStore()
+        val repo = repository(store)
+        repo.load()
+        repo.createPool("只看不存", PoolKind.CUSTOM, "600519")
+        val pool = repo.state.value.pools.first()
+
+        assertTrue(repo.setPoolLocalData(pool.id, false) is Outcome.Success)
+        assertFalse(repo.state.value.pools.first().keepLocalData)
+        // 落盘后再读，开关保持关闭
+        val reloaded = repository(store)
+        reloaded.load()
+        assertFalse(reloaded.state.value.pools.first().keepLocalData)
+
+        // 重复设置同一个值不报错
+        assertTrue(repo.setPoolLocalData(pool.id, false) is Outcome.Success)
+        assertFalse(repo.setPoolLocalData("pool-missing", true) is Outcome.Success)
     }
 }

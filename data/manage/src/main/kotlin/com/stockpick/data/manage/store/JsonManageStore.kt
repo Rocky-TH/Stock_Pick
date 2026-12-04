@@ -174,6 +174,8 @@ private data class PoolDto(
     val kind: String,
     val symbols: List<String> = emptyList(),
     val builtIn: Boolean = false,
+    /** M11 新增；老文件没有这个键时按 true 读，保持升级前行为。 */
+    val keepLocalData: Boolean = true,
 ) {
     fun toDomain(): StockPool = StockPool(
         id = id,
@@ -181,11 +183,12 @@ private data class PoolDto(
         kind = runCatching { PoolKind.valueOf(kind) }.getOrDefault(PoolKind.CUSTOM),
         symbols = symbols,
         builtIn = builtIn,
+        keepLocalData = keepLocalData,
     )
 
     companion object {
         fun from(pool: StockPool): PoolDto =
-            PoolDto(pool.id, pool.name, pool.kind.name, pool.symbols, pool.builtIn)
+            PoolDto(pool.id, pool.name, pool.kind.name, pool.symbols, pool.builtIn, pool.keepLocalData)
     }
 }
 

@@ -31,6 +31,7 @@ class DbIntradaySourceTest {
     private class FakeStore(var series: IntradaySeries? = null) : IntradayStore {
         var writes = 0
         var prunedBefore: String? = null
+        var deleted: List<String> = emptyList()
 
         override fun readSeries(symbol: String): IntradaySeries? = series?.takeIf { it.symbol == symbol }
 
@@ -43,6 +44,11 @@ class DbIntradaySourceTest {
 
         override fun pruneIntraday(beforeDate: String) {
             prunedBefore = beforeDate
+        }
+
+        override fun deleteSeries(codes: Collection<String>) {
+            deleted = codes.toList()
+            if (series?.symbol in codes) series = null
         }
 
         override fun clearIntraday() {
@@ -144,5 +150,18 @@ class DbIntradaySourceTest {
         assertEquals(1, remote.calls)
         assertEquals(1550.0, (result as Outcome.Success).data.lastPrice)
         assertEquals(afterClose, result.data.fetchedAt)
+    }
+
+    @Test
+    fun `purge 按代码清空库里的分时且不发请求`() = runTest {
+        val store = FakeStore(series("2026-12-04", fetchedAt = afterClose - 1000))
+        val remote = FakeRemote(Outcome.Success(series("2026-12-04", 0L, price = 1550.0)))
+        val source = DbIntradaySource(store, remote) { afterClose }
+
+        source.purge(listOf("600519.SH", "000001.SZ"))
+
+        assertEquals(listOf("600519.SH", "000001.SZ"), store.deleted)
+        assertEquals(null, store.readSeries("600519.SH"))
+        assertEquals(0, remote.calls)
     }
 }

@@ -64,6 +64,9 @@ interface IntradayStore {
     /** 清掉 [beforeDate]（含）之前的分时，日期格式 `yyyy-MM-dd`。 */
     fun pruneIntraday(beforeDate: String)
 
+    /** 按代码整只清空分时（股票池关掉「保留本地数据」时用）。 */
+    fun deleteSeries(codes: Collection<String>)
+
     fun clearIntraday()
 }
 
@@ -83,4 +86,9 @@ interface SyncStateStore {
     fun lastSyncAt(): Long
 
     fun markSync(at: Long)
+
+    /** 北向上次做「当日刷新」的日期（epochDay），0 表示从没刷过。 */
+    fun northboundRefreshDay(): Long
+
+    fun markNorthboundRefreshDay(epochDay: Long)
 }

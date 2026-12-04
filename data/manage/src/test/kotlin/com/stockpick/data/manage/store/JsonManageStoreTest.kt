@@ -103,4 +103,24 @@ class JsonManageStoreTest {
         assertTrue(file.isFile)
         assertFalse(File(dir, "${file.name}.tmp").exists())
     }
+
+    @Test
+    fun `老文件没有保留本地数据键时按保留处理`() = runTest {
+        val file = File(dir, JsonManageStore.FILE_NAME)
+        file.writeText(
+            """{"version":2,"pools":[{"id":"pool-old","name":"旧池","kind":"CUSTOM",""" +
+                """"symbols":["600519.SH"],"builtIn":false,"createdAt":1700000000000}]}""",
+        )
+        val loaded = store(file).load()!!
+        assertTrue(loaded.pools.first().keepLocalData)
+    }
+
+    @Test
+    fun `关掉的池落盘后仍是关掉`() = runTest {
+        val file = File(dir, JsonManageStore.FILE_NAME)
+        val snapshot = sample()
+        val target = snapshot.pools.first()
+        store(file).save(snapshot.copy(pools = snapshot.pools.map { it.copy(keepLocalData = false) }))
+        assertFalse(store(file).load()!!.pools.first { it.id == target.id }.keepLocalData)
+    }
 }

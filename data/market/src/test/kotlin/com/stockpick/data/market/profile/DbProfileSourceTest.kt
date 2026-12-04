@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /** 本地库优先的档案来源：库里有就不联网、只抓缺失、force 全量重抓。 */
+@Suppress("TooManyFunctions") // 缓存命中、补抓、失败回退各一条用例，拆开就丢了对整体的印象
 class DbProfileSourceTest {
 
     private class FakeStore(initial: Map<String, StoredProfile> = emptyMap()) : ProfileStore {
@@ -181,5 +182,19 @@ class DbProfileSourceTest {
         source.clear()
 
         assertTrue(store.rows.isEmpty())
+    }
+
+    @Test
+    fun `cached 只读库不联网 缺失的代码直接不出现在结果里`() = runTest {
+        val store = FakeStore(mapOf("600519.SH" to stored("600519.SH")))
+        val fetcher = FakeFetcher(Outcome.Success(emptyList()))
+        val source = DbProfileSource(fetcher, store) { 1_000L }
+
+        val cached = source.cached(listOf("600519.SH", "000001.SZ"))
+
+        assertEquals(setOf("600519.SH"), cached.keys)
+        assertEquals(0.5, cached.getValue("600519.SH").turnoverRate)
+        assertEquals(8.5, cached.getValue("600519.SH").pe)
+        assertEquals(0, fetcher.calls)
     }
 }

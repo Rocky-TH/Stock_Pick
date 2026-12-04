@@ -72,6 +72,13 @@ data class StockPool(
     val kind: PoolKind,
     val symbols: List<String> = emptyList(),
     val builtIn: Boolean = false,
+    /**
+     * 是否把这批股票的本地数据（分时、明细）留在库里。
+     *
+     * 默认 true：升级后行为不变。关掉后定时同步不再为这个池抓分时，
+     * 库里已有的分时也会被清掉——适合「只是拿来看看、不想占空间」的池。
+     */
+    val keepLocalData: Boolean = true,
 ) {
     init {
         require(id.isNotBlank()) { "id must not be blank" }

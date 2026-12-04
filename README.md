@@ -6,10 +6,10 @@ A 股选股 Android App：接入行情平台获取准实时数据，用可配置
 
 ## 当前状态
 
-- 阶段：**M10 热门短线策略拆分与回测验证已完成**（M9 的定时同步保留；选股/买入/卖出/打分四类短线策略出厂即用，参数由 2026 年 11 月真实日线寻优，附逐 bar 回测引擎）
+- 阶段：**M11 筛选三维度、池级本地数据与北向每日刷新已完成**（换手率/PE/PB 进入条件筛选；分时只同步「保留本地数据」打开的池并清理关掉的池；北向每个交易日首轮刷新一次并落库）
 - 代码：`gradle :app:assembleDebug test detekt` 在 JDK 17 + Android SDK 35 环境实跑通过，产物 `app/build/outputs/apk/debug/app-debug.apk`
-- 测试：221 条单元测试全绿（33 个测试类）；系统用例 51 条（有效 50 条、废弃 1 条）全部通过，报告见 `tests/system/reports/STR-20261205-01-M10.md`
-- 文档：场景功能描述 v2.5、开发规范、8 份功能块详细设计、M1/M2/M3A/M3B/M4/M5/M6/M7/M8/M9/M10 设计文档均已完成
+- 测试：238 条单元测试全绿（34 个测试类）；系统用例 54 条（有效 53 条、废弃 1 条）全部通过，报告见 `tests/system/reports/STR-20261205-02-M11.md`
+- 文档：场景功能描述 v2.5、开发规范、8 份功能块详细设计、M1/M2/M3A/M3B/M4/M5/M6/M7/M8/M9/M10/M11 设计文档均已完成
 
 ## 构建前置条件
 
@@ -250,6 +250,26 @@ gradle :domain:strategy:backtest -PbacktestArgs="--grid --start 2026-11-02 --end
 ![打分策略：突破强度启用，四因子加权停用](docs/preview-m10-strategy.png)
 
 ![运行结果：规则文案与得分按突破/爆发展开](docs/preview-m10-run.png)
+
+## 筛选三维度、池级本地数据与北向每日刷新速览（M11）
+
+- **换手率 / PE / PB 可筛**：条件筛选新增 6 个边界（0 = 不启用），参数键中英别名都给（`turnover` / `peMax` / `pbMax` …）。`quoteCondition` 只在三维度真的用到时才批量读档案库，运行策略不会因此触发联网；档案缺字段时理由写「换手率缺失」，与「不满足」分开。
+- **分时只同步「保留本地数据」的池**：`SyncScope.plan()` 把「抓哪些、清哪些」算成纯函数——保留池的代码去重截断为抓取清单，关闭池中不被任何保留池覆盖的代码进清理清单。实测关闭后分时 17 → 7 只，重新打开只抓 1 个池。
+- **北向每天一轮**：新鲜度从「报告期」改成「`fetchedAt` 是否为今天（Asia/Shanghai）」，`meta.northbound_day` 记当日首轮；同一天再同步显示「今日已刷新」，不再重复请求。
+
+![条件筛选参数框下方的键说明](docs/preview-m11-filter-hint.png)
+
+![筛选摘要出现换手率≥5%/PE≤20/PB≤3](docs/preview-m11-filter-summary.png)
+
+![详情底部给出三维度淘汰理由：换手率 0.5% < 5.0%；PE 22.0 > 20.0；PB 6.97 > 3.00](docs/preview-m11-filter-reason.png)
+
+![池卡片「保留本地数据」开关：关闭后提示库里已有分时会被清掉](docs/preview-m11-pool-off.png)
+
+![关闭池后同步：分时覆盖 17 → 7 只](docs/preview-m11-sync-purge.png)
+
+![北向当日首次刷新：命中 0/新抓 17](docs/preview-m11-north-first.png)
+
+![同日再同步：命中 16/新抓 1（今日已刷新）](docs/preview-m11-north-cached.png)
 ## 文档
 
 | 文档 | 路径 |
@@ -277,9 +297,10 @@ gradle :domain:strategy:backtest -PbacktestArgs="--grid --start 2026-11-02 --end
 | M8 设计 | `docs/design/DS-20261202-02-M8本地股票数据库.md` |
 | M9 设计 | `docs/design/DS-20261203-01-M9定时同步与分时北向明细.md` |
 | M10 设计 | `docs/design/DS-20261205-01-M10热门短线策略拆分与回测验证.md` |
+| M11 设计 | `docs/design/DS-20261205-02-M11筛选维度池开关与北向每日刷新.md` |
 | 界面截图 | `docs/preview-home-quote.png`（自选行情）<br>`docs/preview-quote-detail.png`（行情 K 线详情）<br>`docs/preview-pick-list.png`（选股结果）<br>`docs/preview-pick-detail.png`（个股详情）<br>`docs/preview-pick-only.png`（只看入选）<br>`docs/preview-market-debug.png`（行情自检）<br>`docs/preview-manage-source.png`（数据源页）<br>`docs/preview-manage-pool.png`（股票池）<br>`docs/preview-manage-strategy.png`（策略）<br>`docs/preview-market-custom.png`（自定义源接管报价）<br>`docs/preview-manage-source-json.png`（JSON 协议源）<br>`docs/preview-manage-cookie.png`（雪球凭证）<br>`docs/preview-manage-confirm.png`（删除确认） |
 | 系统测试用例库 | `tests/system/cases/INDEX.md` |
-| 系统测试报告 | `tests/system/reports/STR-20261205-01-M10.md`（M10）<br>`tests/system/reports/STR-20261203-01-M9.md`（M9）<br>`tests/system/reports/STR-20261202-02-M8.md`（M8）<br>`tests/system/reports/STR-20261202-01-M7.md`（M7）<br>`tests/system/reports/STR-20261201-01-M6.md`（M6）<br>`tests/system/reports/STR-20261130-01-M5.md`（M5）<br>`tests/system/reports/STR-20261129-01-M4.md`（M4）<br>`tests/system/reports/STR-20261127-02-M3B.md`（M3B）<br>`tests/system/reports/STR-20261127-01-M3A.md`（M3A）<br>`tests/system/reports/STR-20261125-01-M2R.md`（M2 修订）<br>`tests/system/reports/STR-20261123-01-M2.md`（M2）<br>`tests/system/reports/STR-20261121-01-M1.md`（M1） |
+| 系统测试报告 | `tests/system/reports/STR-20261205-02-M11.md`（M11）<br>`tests/system/reports/STR-20261205-01-M10.md`（M10）<br>`tests/system/reports/STR-20261203-01-M9.md`（M9）<br>`tests/system/reports/STR-20261202-02-M8.md`（M8）<br>`tests/system/reports/STR-20261202-01-M7.md`（M7）<br>`tests/system/reports/STR-20261201-01-M6.md`（M6）<br>`tests/system/reports/STR-20261130-01-M5.md`（M5）<br>`tests/system/reports/STR-20261129-01-M4.md`（M4）<br>`tests/system/reports/STR-20261127-02-M3B.md`（M3B）<br>`tests/system/reports/STR-20261127-01-M3A.md`（M3A）<br>`tests/system/reports/STR-20261125-01-M2R.md`（M2 修订）<br>`tests/system/reports/STR-20261123-01-M2.md`（M2）<br>`tests/system/reports/STR-20261121-01-M1.md`（M1） |
 
 ## 下一步
 

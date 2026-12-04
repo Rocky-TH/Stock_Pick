@@ -11,6 +11,14 @@ import com.stockpick.domain.market.model.NorthboundSnapshot
  */
 interface IntradaySource {
     suspend fun series(symbol: String, force: Boolean = false): Outcome<IntradaySeries>
+
+    /**
+     * 清掉这些代码的本地分时。
+     *
+     * 股票池关掉「保留本地数据」后由定时同步调用；默认空实现，
+     * 纯网络实现（不落库的）不必关心。
+     */
+    suspend fun purge(codes: List<String>) = Unit
 }
 
 /**

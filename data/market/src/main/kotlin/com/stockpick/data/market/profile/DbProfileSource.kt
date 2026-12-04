@@ -84,6 +84,12 @@ class DbProfileSource(
 
     override suspend fun stats(): ProfileStats = withContext(Dispatchers.IO) { store.stats() }
 
+    /** 纯读库：策略筛选取换手率/PE/PB 用，不触发任何网络请求。 */
+    override suspend fun cached(codes: List<String>): Map<String, StockProfile> = withContext(Dispatchers.IO) {
+        if (codes.isEmpty()) return@withContext emptyMap()
+        store.read(codes).mapValues { (_, stored) -> stored.profile }
+    }
+
     /**
      * 库里这行还能不能直接用：
      *

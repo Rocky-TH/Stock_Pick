@@ -124,9 +124,11 @@ private fun ClearIntradayDialog(ctx: ManagerContext, onDismiss: () -> Unit, onCl
 /** 跑一轮同步并把结果压成一行提示，让用户看清「命中多少、补抓多少」。 */
 private suspend fun syncMessage(ctx: ManagerContext): String {
     val report = ctx.sync.sync()
+    val purge = if (report.intradayPurged > 0) "/清理 ${report.intradayPurged}" else ""
+    val northbound = if (report.northboundDailyRefreshed) "当日首次刷新" else "今日已刷新"
     return "同步完成：档案补 ${report.profilesFetched} 只 · " +
-        "分时命中 ${report.intradayCached}/新抓 ${report.intradayFetched} · " +
-        "北向命中 ${report.northboundCached}/新抓 ${report.northboundFetched} · " +
+        "分时命中 ${report.intradayCached}/新抓 ${report.intradayFetched}$purge（${report.intradayPools} 个池） · " +
+        "北向命中 ${report.northboundCached}/新抓 ${report.northboundFetched}（$northbound） · " +
         "失败 ${report.failed}"
 }
 
@@ -182,7 +184,7 @@ private fun DbStatCard(model: DbModel, actions: DbActions) {
             StatRow("行情档案", "${stats.profiles} 只")
             StatRow("全市场清单", "${stats.universe} 只")
             StatRow("分时覆盖", "${stats.intradaySymbols} 只（近 5 个交易日）")
-            StatRow("北向持股", "${stats.northbound} 只（季度口径）")
+            StatRow("北向持股", "${stats.northbound} 只（报告期口径 · 每日刷新）")
             StatRow("数据库体积", megabyte(stats.bytes))
             StatRow(
                 "上次同步",
@@ -197,9 +199,10 @@ private fun DbStatCard(model: DbModel, actions: DbActions) {
             }
             Text(
                 text = "后台每 15 分钟同步一次（WorkManager 下限，且受系统省电策略影响会推迟）；" +
-                    "档案 15 分钟内、分时（盘中 60 秒 / 收盘后当天）、北向（同报告期）都不会重复请求。\n" +
+                    "档案 15 分钟内、分时（盘中 60 秒 / 收盘后当天）、北向（当日已刷新）都不会重复请求。\n" +
+                    "分时只同步「股票池 → 保留本地数据」打开的池；关掉的池不进分时，库里已有的分时会被清掉。\n" +
                     "北向只有季度持股比例：交易所 2024-08 起停止披露北向实时净买入与每日个股持股，" +
-                    "因此这里显示的是报告期口径，不是当日资金流。",
+                    "因此这里显示的是报告期口径，不是当日资金流；数据每个交易日首轮同步时刷新一次并落库。",
                 color = StockColors.SubText,
                 fontSize = LABEL_FONT.sp,
                 lineHeight = NOTE_LINE.sp,

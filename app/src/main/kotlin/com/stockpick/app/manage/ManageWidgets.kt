@@ -88,6 +88,8 @@ fun StrategyDialog(
     draft: StrategyDraft,
     onConfirm: (StrategyDraft) -> Unit,
     onDismiss: () -> Unit,
+    /** 支持哪些键，按类别传入；条件筛选的键多，写在输入框下面比让用户猜好。 */
+    hint: String? = null,
 ) {
     var name by remember { mutableStateOf(draft.name) }
     var paramsText by remember { mutableStateOf(paramsToText(draft.params)) }
@@ -110,6 +112,9 @@ fun StrategyDialog(
                     minLines = MULTILINE_MIN,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                hint?.let {
+                    Text(it, fontSize = 11.sp, color = StockColors.SubText, lineHeight = 16.sp)
+                }
             }
         },
         confirmButton = {

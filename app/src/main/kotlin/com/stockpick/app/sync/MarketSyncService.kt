@@ -1,11 +1,15 @@
 package com.stockpick.app.sync
 
 import com.stockpick.core.common.Outcome
+import com.stockpick.data.market.intraday.TradingCalendar
 import com.stockpick.data.market.store.SyncStateStore
+import com.stockpick.domain.manage.model.ManageSnapshot
 import com.stockpick.domain.manage.repository.ManageRepository
 import com.stockpick.domain.market.model.IntradaySeries
 import com.stockpick.domain.market.model.NorthboundSnapshot
+import com.stockpick.domain.market.model.PoolScope
 import com.stockpick.domain.market.model.SyncReport
+import com.stockpick.domain.market.model.SyncScope
 import com.stockpick.domain.market.spi.IntradaySource
 import com.stockpick.domain.market.spi.NorthboundSource
 import com.stockpick.domain.market.spi.StockProfileSource
@@ -24,9 +28,10 @@ import javax.inject.Singleton
  *
  * 三条线都遵循同一个原则——**先把库里有的用掉，只补缺的/过期的**：
  *
- * 1. 档案（价格/市值/换手率/量额…）：库内 15 分钟内更新过的行跳过；
- * 2. 分时：库里已有最近交易日且不在盘中 → 直接用；盘中按 60 秒 TTL 刷新；
- * 3. 北向持股：季度口径，同报告期只抓一次，非标的记空标记不再问。
+ * 1. 档案（价格/市值/换手率/PE/PB…）：库内 15 分钟内更新过的行跳过；
+ * 2. 分时：**只同步「保留本地数据」开关打开的股票池**；盘中按 60 秒 TTL 刷新，收盘后当天命中；
+ *    关掉开关的池，其分时会在本轮被清掉；
+ * 3. 北向持股：**每个交易日刷新一次**并落库，同一天后续轮次走缓存。
  *
  * 单轮最多处理 [MAX_SYMBOLS] 只、分时 [MAX_INTRADAY]、北向 [MAX_NORTHBOUND]，
  * 避免一次同步打出去几百个请求。
@@ -40,8 +45,10 @@ class MarketSyncService @Inject constructor(
     private val syncState: SyncStateStore,
 ) {
 
+    @Suppress("LongMethod") // 一轮同步的三条线放在一起才能看清「谁先谁后、谁共享同一批代码」
     suspend fun sync(force: Boolean = false): SyncReport = withContext(Dispatchers.IO) {
-        val codes = resolveCodes()
+        val snapshot = manage.state.value
+        val codes = resolveCodes(snapshot)
         if (codes.isEmpty()) return@withContext SyncReport(at = System.currentTimeMillis())
 
         val profileFetched = when (
@@ -55,12 +62,20 @@ class MarketSyncService @Inject constructor(
             is Outcome.Failure -> 0
         }
 
-        val intradayReport = pull(codes.take(MAX_INTRADAY)) { code -> intraday.series(code, force) }
+        val plan = SyncScope.plan(snapshot.pools.map { it.scope() }, MAX_INTRADAY)
+        if (plan.purgeCodes.isNotEmpty()) intraday.purge(plan.purgeCodes)
+        val intradayReport = pull(plan.intradayCodes.take(MAX_INTRADAY)) { code -> intraday.series(code, force) }
+
+        val now = System.currentTimeMillis()
+        val today = TradingCalendar.localNow(now).toLocalDate().toEpochDay()
+        val firstToday = force || syncState.northboundRefreshDay() != today
         val northboundReport = pull(codes.take(MAX_NORTHBOUND)) { code ->
             northbound.holdings(listOf(code), force)
         }
+        if (firstToday && northboundReport.failed < northboundReport.cached + northboundReport.fetched) {
+            syncState.markNorthboundRefreshDay(today)
+        }
 
-        val now = System.currentTimeMillis()
         syncState.markSync(now)
         SyncReport(
             symbols = codes.size,
@@ -71,6 +86,10 @@ class MarketSyncService @Inject constructor(
             northboundFetched = northboundReport.fetched,
             failed = intradayReport.failed + northboundReport.failed,
             at = now,
+            intradayPurged = plan.purgeCodes.size,
+            intradayPools = plan.keptPools,
+            excludedPools = plan.droppedPools,
+            northboundDailyRefreshed = firstToday,
         )
     }
 
@@ -103,14 +122,15 @@ class MarketSyncService @Inject constructor(
         else -> false
     }
 
-    private fun resolveCodes(): List<String> {
-        val snapshot = manage.state.value
-        return (
-            snapshot.pools.flatMap { it.symbols } +
-                snapshot.holdings.map { it.symbol } +
-                WATCHLIST
-            ).distinct().take(MAX_SYMBOLS)
-    }
+    /** 档案与北向按「池 + 持仓 + 自选」取；自选留着，保证没建池时行情页也有数据可看。 */
+    private fun resolveCodes(snapshot: ManageSnapshot): List<String> = (
+        snapshot.pools.flatMap { it.symbols } +
+            snapshot.holdings.map { it.symbol } +
+            WATCHLIST
+        ).distinct().take(MAX_SYMBOLS)
+
+    private fun com.stockpick.domain.manage.model.StockPool.scope(): PoolScope =
+        PoolScope(id = id, name = name, symbols = symbols, keepLocalData = keepLocalData)
 
     private data class PullResult(val cached: Int, val fetched: Int, val failed: Int)
 

@@ -5,6 +5,7 @@ import com.stockpick.core.common.Outcome
 import com.stockpick.domain.manage.model.PoolKind
 import com.stockpick.domain.manage.model.StockPool
 import com.stockpick.domain.manage.repository.ManageRepository
+import com.stockpick.domain.market.spi.StockProfileSource
 import com.stockpick.domain.market.spi.StockUniverse
 import com.stockpick.domain.market.spi.UniverseEntry
 import com.stockpick.domain.market.spi.UniverseScope
@@ -12,6 +13,7 @@ import com.stockpick.domain.strategy.engine.StrategyEngine
 import com.stockpick.domain.strategy.model.CacheStats
 import com.stockpick.domain.strategy.model.DailyBar
 import com.stockpick.domain.strategy.model.KlineSeries
+import com.stockpick.domain.strategy.model.QuoteFacts
 import com.stockpick.domain.strategy.model.StrategyResult
 import com.stockpick.domain.strategy.model.StrategyRules
 import com.stockpick.domain.strategy.spi.KlineSource
@@ -32,11 +34,13 @@ import java.util.concurrent.atomic.AtomicReference
  *
  * 并发 6 路：日线单只约 100~300 ms，100 只十几秒；命中缓存后接近瞬时。
  */
-@Suppress("TooManyFunctions") // 运行器：入口、缓存、池解析、逐只分析、失败归类，拆开会把共享状态带散
+@Suppress("TooManyFunctions", "LongParameterList") // 运行器的共享状态（库、清单、日线、档案、时钟、并发）就该在构造里一次注入
 class StrategyRunner(
     private val repository: ManageRepository,
     private val universe: StockUniverse,
     private val klines: KlineSource,
+    /** 换手率 / PE / PB 只在条件筛选用到时才读，且只读库、不联网；为空表示没有档案源。 */
+    private val profiles: StockProfileSource? = null,
     private val clock: () -> Long = System::currentTimeMillis,
     private val parallel: Int = PARALLEL,
 ) {
@@ -67,7 +71,7 @@ class StrategyRunner(
         val costs = snapshot.holdings.associate { it.symbol to it.costPrice }
         val before = klines.stats()
         val startedAt = clock()
-        val ctx = AnalyzeContext(rules, costs)
+        val ctx = AnalyzeContext(rules, costs, factsOf(entries.map { it.symbol }, rules))
         val results = analyzeAll(entries, ctx, offline, onProgress)
         klines.flush()
         val after = klines.stats()
@@ -143,9 +147,26 @@ class StrategyRunner(
             }
         }
         val named = KlineSeries(entry.symbol, entry.name.ifBlank { series.name }, series.bars)
-        return when (val evaluated = StrategyEngine.evaluate(named, ctx.rules, ctx.costs[entry.symbol])) {
+        val facts = ctx.facts[entry.symbol] ?: QuoteFacts()
+        return when (val evaluated = StrategyEngine.evaluate(named, ctx.rules, ctx.costs[entry.symbol], facts)) {
             is Outcome.Success -> evaluated.data
             is Outcome.Failure -> ctx.fail(evaluated.error)
+        }
+    }
+
+    /**
+     * 条件筛选用到换手率/PE/PB 时才读档案库，且一次批量读完。
+     *
+     * 读库失败（库损坏、代码非法）不让整批报废：缺失按 [QuoteFacts] 的空值处理，
+     * 由过滤器给出「换手率缺失」之类的理由，用户能看见是数据问题而不是策略问题。
+     */
+    private suspend fun factsOf(codes: List<String>, rules: StrategyRules): Map<String, QuoteFacts> {
+        val filter = rules.filter
+        val source = profiles ?: return emptyMap()
+        if (!filter.enabled || !filter.quoteCondition) return emptyMap()
+        val cached = runCatching { source.cached(codes) }.getOrNull().orEmpty()
+        return cached.mapValues { (_, profile) ->
+            QuoteFacts(turnoverRate = profile.turnoverRate, pe = profile.pe, pb = profile.pb)
         }
     }
 
@@ -186,8 +207,12 @@ class StrategyRunner(
         is Outcome.Failure -> emptyList()
     }
 
-    /** 一批运行的共享状态：规则 + 持仓成本 + 失败计数 + 分类汇总。 */
-    private class AnalyzeContext(val rules: StrategyRules, val costs: Map<String, Double>) {
+    /** 一批运行的共享状态：规则 + 持仓成本 + 档案字段 + 失败计数 + 分类汇总。 */
+    private class AnalyzeContext(
+        val rules: StrategyRules,
+        val costs: Map<String, Double>,
+        val facts: Map<String, QuoteFacts> = emptyMap(),
+    ) {
         private val failed = AtomicInteger(0)
         private val failureSample = AtomicReference<String?>(null)
         private val buckets = ConcurrentHashMap<String, AtomicInteger>()

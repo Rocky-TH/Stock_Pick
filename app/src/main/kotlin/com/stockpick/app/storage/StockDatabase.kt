@@ -241,6 +241,15 @@ class StockDatabase(
         writableDatabase.delete(TABLE_INTRADAY, "trade_date < ?", arrayOf(beforeDate))
     }
 
+    override fun deleteSeries(codes: Collection<String>) {
+        ensureInitialized()
+        if (codes.isEmpty()) return
+        val db = writableDatabase
+        codes.toList().chunked(QUERY_CHUNK).forEach { chunk ->
+            db.delete(TABLE_INTRADAY, "symbol IN (${chunk.joinToString(",") { "?" }})", chunk.toTypedArray())
+        }
+    }
+
     override fun clearIntraday() {
         ensureInitialized()
         writableDatabase.delete(TABLE_INTRADAY, null, null)
@@ -322,9 +331,27 @@ class StockDatabase(
 
     override fun markSync(at: Long) {
         ensureInitialized()
+        putMeta(KEY_LAST_SYNC, at)
+    }
+
+    override fun northboundRefreshDay(): Long {
+        ensureInitialized()
+        return readableDatabase.rawQuery(
+            "SELECT value FROM $TABLE_META WHERE key = ?",
+            arrayOf(KEY_NORTHBOUND_DAY),
+        ).use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else 0L }
+    }
+
+    override fun markNorthboundRefreshDay(epochDay: Long) {
+        ensureInitialized()
+        putMeta(KEY_NORTHBOUND_DAY, epochDay)
+    }
+
+    /** meta 是一张 key/value 表，两张状态共用同一条写入语句。 */
+    private fun putMeta(key: String, value: Long) {
         val values = ContentValues().apply {
-            put("key", KEY_LAST_SYNC)
-            put("value", at)
+            put("key", key)
+            put("value", value)
         }
         writableDatabase.insertWithOnConflict(TABLE_META, null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }
@@ -495,6 +522,9 @@ class StockDatabase(
         private const val TABLE_META = "meta"
 
         private const val KEY_LAST_SYNC = "last_sync_at"
+
+        /** 北向当日刷新的日期（LocalDate.toEpochDay，便于按天比较）。 */
+        private const val KEY_NORTHBOUND_DAY = "northbound_day"
 
         private const val CREATE_PROFILES = "CREATE TABLE IF NOT EXISTS profiles (" +
             "symbol TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', " +

@@ -70,6 +70,12 @@ object StrategyRulesBuilder {
             if (filter.minVolRatio > 0) add("量比≥${trim(filter.minVolRatio)}")
             if (filter.maxDrawdownPct > 0) add("回撤≤${trim(filter.maxDrawdownPct)}%")
             if (filter.requireBull) add("均线多头")
+            if (filter.minTurnoverRate > 0) add("换手率≥${trim(filter.minTurnoverRate)}%")
+            if (filter.maxTurnoverRate > 0) add("换手率≤${trim(filter.maxTurnoverRate)}%")
+            if (filter.minPe != 0.0) add("PE≥${trim(filter.minPe)}")
+            if (filter.maxPe != 0.0) add("PE≤${trim(filter.maxPe)}")
+            if (filter.minPb != 0.0) add("PB≥${trim(filter.minPb)}")
+            if (filter.maxPb != 0.0) add("PB≤${trim(filter.maxPb)}")
         }
         return "筛选 ${parts.joinToString("/")}"
     }

@@ -84,4 +84,11 @@ data class SyncReport(
     val northboundFetched: Int = 0,
     val failed: Int = 0,
     val at: Long = 0L,
+    /** 本轮清掉分时的代码数：来自关掉「保留本地数据」的股票池。 */
+    val intradayPurged: Int = 0,
+    /** 参与分时同步的池数 / 因开关关闭被排除的池数。 */
+    val intradayPools: Int = 0,
+    val excludedPools: Int = 0,
+    /** 北向是否在本轮做了「当日首次刷新」；同一交易日的后续轮次为 false。 */
+    val northboundDailyRefreshed: Boolean = false,
 )

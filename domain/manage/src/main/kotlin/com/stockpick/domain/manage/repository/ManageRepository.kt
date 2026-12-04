@@ -138,6 +138,14 @@ class ManageRepository(
         Outcome.Success(current.copy(pools = updated))
     }
 
+    /** 股票池「保留本地数据」开关：关掉后定时同步不再为该池抓分时，并清理库里已有的分时。 */
+    suspend fun setPoolLocalData(poolId: String, keep: Boolean): Outcome<ManageSnapshot> = commit { current ->
+        val target = current.pools.firstOrNull { it.id == poolId } ?: return@commit missing(poolId)
+        if (target.keepLocalData == keep) return@commit Outcome.Success(current)
+        val updated = current.pools.map { if (it.id == poolId) target.copy(keepLocalData = keep) else it }
+        Outcome.Success(current.copy(pools = updated))
+    }
+
     /**
      * 追加成分股（股票池「搜索添加」用）：保留原有成分，按输入顺序去重。
      * 与 [setPoolSymbols] 的区别是只做增量，不覆盖用户已有代码。
