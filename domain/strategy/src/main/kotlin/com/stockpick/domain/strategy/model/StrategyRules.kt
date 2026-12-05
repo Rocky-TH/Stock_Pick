@@ -27,6 +27,10 @@ data class PickRules(
     val ma20DistMinPct: Double? = null,
     /** 收盘距 20 日线的最高幅度（%），null 表示不限。 */
     val ma20DistMaxPct: Double? = null,
+    /** >0 时要求连续上涨天数 ≤ 该值：连涨 5 天以上再追，接的是别人最后一棒。 */
+    val maxUpStreak: Int = 0,
+    /** 当日振幅上限（%），null 表示不限：振幅 10% 以上的突破当天已经消耗掉大部分空间。 */
+    val maxRangePct: Double? = null,
 )
 
 /** 打分权重：四因子之外可再加「突破强度」与「量能爆发」两维，权重为 0 时不参与。 */
@@ -59,6 +63,11 @@ data class BuyRules(
     val mode: BuyMode = BuyMode.PULLBACK,
     /** 次日开盘高于信号日收盘的幅度上限（%），超过视为追不进。 */
     val maxGapPct: Double = 5.0,
+    /**
+     * 次日开盘必须低于信号日收盘的幅度（%），负值，如 -1.0 表示开盘要低开 1% 以上才买；
+     * null / 0 表示不要求低开。
+     */
+    val minGapPct: Double? = null,
 )
 
 /**

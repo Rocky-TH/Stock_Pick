@@ -230,7 +230,8 @@ private fun NoteLine(text: String, color: Color) {
         text = text,
         color = color,
         fontSize = NOTE_FONT.sp,
-        maxLines = 2,
+        // 规则摘要现在要写到「选股+筛选+买入+卖出+权重」，两行会把买入口径截掉，留三行
+        maxLines = 3,
         modifier = Modifier.padding(top = 2.dp),
     )
 }

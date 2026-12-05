@@ -88,14 +88,19 @@ object BacktestCli {
         }
     }
 
-    /** 出厂策略 + 去掉收盘分位的对照，先看清「参数到底带来了多少」。 */
+    /** 出厂策略 + 短线/去分位等对照，先看清「每一条参数到底带来多少」。 */
     private fun evaluate(series: List<KlineSeries>, config: BacktestConfig) {
         val final = base
-        statsBlock("出厂参数（放量突破 + 短线快打）", BacktestEngine.run(series, final, config), final)
+        statsBlock("出厂参数（放量突破 + 低开 1% 才买 + 短线快打）", BacktestEngine.run(series, final, config), final)
+        val scalpSell = SellRules(stopLossPct = 3.0, takeProfitPct = 2.5, holdingDays = 4, breakMaDays = 0)
+        val scalp = final.copy(sell = scalpSell)
+        statsBlock("同一选股 + 1~4 日短线（止盈2.5/止损3/持有4）", BacktestEngine.run(series, scalp, config), scalp)
+        val noGap = final.copy(buy = final.buy.copy(minGapPct = null))
+        statsBlock("对照：不限低开（开盘即买）", BacktestEngine.run(series, noGap, config), noGap)
+        val noStreak = final.copy(pick = final.pick.copy(maxUpStreak = 0))
+        statsBlock("对照：去掉连涨上限", BacktestEngine.run(series, noStreak, config), noStreak)
         val noPos = final.copy(pick = final.pick.copy(closePosMin = 0.0))
         statsBlock("对照：去掉收盘分位", BacktestEngine.run(series, noPos, config), noPos)
-        val loose = final.copy(pick = final.pick.copy(volumeMultiple = 0.0, closePosMin = 0.0))
-        statsBlock("对照：只留新高 + 涨幅区间", BacktestEngine.run(series, loose, config), loose)
     }
 
     /**
@@ -184,11 +189,12 @@ object BacktestCli {
     )
 
     /**
-     * 与 App 出厂预设一致：60 日新高 + 量能 3~6 倍 + 涨幅 3~7% + 收盘分位 0.5 + 距 20 日线 6~15%，
-     * 次日开盘不高于信号日收盘才买（追高 0%），止盈 5.5% / 收盘止损 6% / 最多持有 30 日。
+     * 与 App 出厂预设一致（M13 归因后重标）：60 日新高 + 量能 3~6 倍 + 涨幅 3~7% +
+     * 收盘分位 0.5 + 距 20 日线 6~15% + 连涨不超过 4 天；次日开盘要低开 1% 以上才买，
+     * 止盈 5.5% / 收盘止损 6% / 最多持有 30 日。
      *
-     * 参数来自 2024-07 ~ 2026-12（29 个月、1012 只）扩窗搜索：149 笔、71.8% ≥5%、胜率 71.8%、
-     * 平均 +1.59%（双边成本 0.25% 已扣）。
+     * 参数来自 2024-07 ~ 2026-12（29 个月、1012 只）的赢亏归因：亏单平均连涨 4.4 天、
+     * 赢单 3.4 天；无条件开盘买的胜率 72%，等到低开 1% 再接是 83%。
      */
     fun breakoutRules(): StrategyRules = StrategyRules(
         pick = PickRules(
@@ -202,8 +208,9 @@ object BacktestCli {
             closePosMin = 0.5,
             ma20DistMinPct = 6.0,
             ma20DistMaxPct = 15.0,
+            maxUpStreak = 4,
         ),
-        buy = BuyRules(mode = BuyMode.NEXT_OPEN, maxGapPct = 0.0),
+        buy = BuyRules(mode = BuyMode.NEXT_OPEN, maxGapPct = 0.0, minGapPct = -1.0),
         sell = SellRules(stopLossPct = 6.0, takeProfitPct = 5.5, holdingDays = 30, breakMaDays = 0),
         score = ScoreRules(
             trendWeight = 0.0,
@@ -227,6 +234,8 @@ object BacktestCli {
             changeMaxPct = options["--chg-max"]?.toDouble() ?: base.pick.changeMaxPct,
             ma20DistMinPct = options["--dist20-min"]?.toDouble() ?: base.pick.ma20DistMinPct,
             ma20DistMaxPct = options["--dist20-max"]?.toDouble() ?: base.pick.ma20DistMaxPct,
+            maxUpStreak = options["--up-streak"]?.toInt() ?: base.pick.maxUpStreak,
+            maxRangePct = options["--range-max"]?.toDouble() ?: base.pick.maxRangePct,
         )
         val sell = base.sell.copy(
             takeProfitPct = options["--take"]?.toDouble() ?: base.sell.takeProfitPct,
@@ -236,6 +245,7 @@ object BacktestCli {
         )
         val buy = base.buy.copy(
             maxGapPct = options["--max-gap"]?.toDouble() ?: base.buy.maxGapPct,
+            minGapPct = options["--min-gap"]?.toDouble()?.let { -kotlin.math.abs(it) } ?: base.buy.minGapPct,
         )
         return base.copy(pick = pick, sell = sell, buy = buy)
     }
@@ -305,10 +315,12 @@ object BacktestCli {
         val pick = rules.pick
         val sell = rules.sell
         val dist = "距MA20 ${pick.ma20DistMinPct ?: "-∞"}~${pick.ma20DistMaxPct ?: "+∞"}%"
+        val streak = if (pick.maxUpStreak > 0) " · 连涨≤${pick.maxUpStreak}日" else ""
+        val minGap = rules.buy.minGapPct?.takeIf { it < 0.0 }?.let { " · 低开≥${fmt(-it)}%才买" } ?: ""
         return "选股 ${pick.lookback}日新高+${fmt(pick.breakoutPct)}% · " +
             "量能${fmt(pick.volumeMultiple)}~${fmt(pick.volumeMaxMultiple)}倍 · " +
             "涨幅${fmt(pick.changeMinPct ?: 0.0)}~${fmt(pick.changeMaxPct ?: 0.0)}% · " +
-            "收盘分位≥${pos(pick.closePosMin)} · $dist · 追高≤${fmt(rules.buy.maxGapPct)}%；" +
+            "收盘分位≥${pos(pick.closePosMin)} · $dist$streak · 追高≤${fmt(rules.buy.maxGapPct)}%$minGap；" +
             "卖出 止盈${fmt(sell.takeProfitPct)}%/止损${fmt(sell.stopLossPct)}%/" +
             "持有${sell.holdingDays}日/破${sell.breakMaDays}日线"
     }

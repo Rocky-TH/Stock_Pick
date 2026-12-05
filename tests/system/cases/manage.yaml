@@ -466,3 +466,24 @@
   last_run: 2026-12-05
   last_result: 通过
   evidence: docs/preview-m12-sell.png、tests/system/reports/STR-20261205-03-M12.md 第 5.3 节
+
+- id: STC-MGT-025
+  title: M12 参数升到 M13 并新增 1~4 日短线模板
+  requirement: REQ-20261206-01
+  scenario: S-07、S-14
+  priority: P1
+  preconditions:
+    - 旧档里 放量突破 为 M12 出厂值（无「连涨上限」），突破买入 为 M12 出厂值（无「低开幅度」）
+  steps:
+    - 覆盖安装新版本并进入 管理中心 → 策略
+    - 读 放量突破、突破买入、卖出策略 三处的参数
+    - 数一数内置策略条数
+  expected:
+    - 放量突破尾部出现「连涨上限=4」，突破买入出现「低开幅度=-1%」
+    - 卖出策略多出「1~4日短线」（止盈+2.5% 止损-3% 持仓天数=4 跌破均线=0），默认停用
+    - 内置策略共 10 条，同类启用的仍只有一条（短线快打）
+    - 用户手改过的参数（含手改的连涨上限）不被迁移覆盖
+  automated: true
+  last_run: 2026-12-06
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261206-01-M13.md 第 5 节、docs/preview-m13-buy.png、docs/preview-m13-sell.png

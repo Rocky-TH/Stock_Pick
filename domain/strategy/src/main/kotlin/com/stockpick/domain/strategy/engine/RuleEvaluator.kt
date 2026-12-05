@@ -43,6 +43,8 @@ object RuleEvaluator {
         if (rules.changeMaxPct != null && changePct > rules.changeMaxPct) return false
         if (rules.closePosMin > 0.0 && metrics.closePos < rules.closePosMin) return false
         if (!ma20DistPassed(metrics, close, rules)) return false
+        if (rules.maxUpStreak > 0 && upStreak(bars) > rules.maxUpStreak) return false
+        if (!rangePassed(bars, rules.maxRangePct)) return false
         if (rules.lookback > 0) {
             if (metrics.priorHigh <= 0.0) return false
             val threshold = metrics.priorHigh * (1.0 + rules.breakoutPct / PERCENT)
@@ -63,6 +65,27 @@ object RuleEvaluator {
         if (rules.ma20DistMinPct != null && dist < rules.ma20DistMinPct) return false
         if (rules.ma20DistMaxPct != null && dist > rules.ma20DistMaxPct) return false
         return true
+    }
+
+    /** 连续上涨天数（含最后一天）；数据不足两天返回 0。 */
+    private fun upStreak(bars: List<DailyBar>): Int {
+        var streak = 0
+        var index = bars.size - 1
+        while (index > 0 && bars[index].close > bars[index - 1].close) {
+            streak += 1
+            index -= 1
+        }
+        return streak
+    }
+
+    /** 当日振幅上限：`(high-low)/昨收`，0 或 null 表示不限制。 */
+    private fun rangePassed(bars: List<DailyBar>, maxRangePct: Double?): Boolean {
+        if (maxRangePct == null || maxRangePct <= 0.0) return true
+        if (bars.size < 2) return true
+        val prevClose = bars[bars.size - 2].close
+        if (prevClose <= 0.0) return true
+        val bar = bars.last()
+        return (bar.high - bar.low) / prevClose * PERCENT <= maxRangePct
     }
 
     /** 回踩买点：收盘回落到 5 日线下方 `pullbackPct` 以上，但仍在 20 日线上方。 */

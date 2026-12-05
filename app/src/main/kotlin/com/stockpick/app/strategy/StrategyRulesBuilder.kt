@@ -39,7 +39,7 @@ object StrategyRulesBuilder {
         filterText(rules.filter)?.let(parts::add)
         if (rules.buy.enabled) {
             parts += when (rules.buy.mode) {
-                BuyMode.NEXT_OPEN -> "次日开盘买(高开>${trim(rules.buy.maxGapPct)}%放弃)"
+                BuyMode.NEXT_OPEN -> buyText(rules.buy)
                 BuyMode.PULLBACK -> "回踩${trim(rules.buy.pullbackPct)}%"
             }
         }
@@ -79,7 +79,16 @@ object StrategyRulesBuilder {
             val max = pick.ma20DistMaxPct?.let(::trim) ?: "+∞"
             parts += "距MA20 ${min}~${max}%"
         }
+        if (pick.maxUpStreak > 0) parts += "连涨≤${pick.maxUpStreak}日"
+        pick.maxRangePct?.takeIf { it > 0 }?.let { parts += "振幅≤${trim(it)}%" }
         return parts
+    }
+
+    /** 次日开盘买入的执行口径：高开上限 + 低开要求，两句话都来自规则对象。 */
+    private fun buyText(buy: BuyRules): String {
+        val base = "次日开盘买(高开>${trim(buy.maxGapPct)}%放弃)"
+        val minGap = buy.minGapPct?.takeIf { it < 0.0 } ?: return base
+        return "$base、低开≥${trim(-minGap)}%才买"
     }
 
     /** 条件筛选摘要：只列真正启用的条件，让用户一眼看出"是哪几条把票筛掉的"。 */

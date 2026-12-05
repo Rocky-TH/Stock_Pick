@@ -6,6 +6,7 @@ package com.stockpick.domain.strategy.model
  * 容错策略：值缺省、带 `%`、带正负号、写成中文全角都尽量吃下去；
  * 实在解析不了的键直接忽略并用默认值，不让一个错别字让整批运行失败。
  */
+@Suppress("TooManyFunctions") // 选股/筛选/买入/卖出/打分各一组小解析函数，拆文件反而更难找
 object RuleParams {
     private const val PERCENT_DIVISOR = 1.0
     private const val DEFAULT_PERIOD = 20
@@ -35,6 +36,10 @@ object RuleParams {
             closePosMin = number(params, listOf("收盘分位", "closePos"))?.coerceIn(0.0, 1.0) ?: 0.0,
             ma20DistMinPct = number(params, listOf("距MA20下限", "距20日线下限", "dist20Min")),
             ma20DistMaxPct = number(params, listOf("距MA20上限", "距20日线上限", "dist20Max")),
+            maxUpStreak = number(params, listOf("连涨上限", "连涨天数", "upStreak"))?.toInt()
+                ?.takeIf { it in 1..PERIOD_MAX } ?: 0,
+            maxRangePct = number(params, listOf("振幅上限", "振幅", "rangeMax"))
+                ?.takeIf { it > 0.0 },
         )
     }
 
@@ -42,8 +47,17 @@ object RuleParams {
         val pullback = magnitude(params, listOf("回踩幅度", "回撤", "pullback")) ?: DEFAULT_PULLBACK
         val mode = if (buyModeIsNextOpen(params)) BuyMode.NEXT_OPEN else BuyMode.PULLBACK
         val maxGap = magnitude(params, listOf("最大高开", "高开上限", "maxGap")) ?: DEFAULT_MAX_GAP
-        return BuyRules(pullbackPct = pullback, mode = mode, maxGapPct = maxGap)
+        return BuyRules(pullbackPct = pullback, mode = mode, maxGapPct = maxGap, minGapPct = minGap(params))
     }
+
+    /**
+     * 低开要求：写成 `-1%` 或 `1%` 都按「开盘低于信号日收盘 1%」理解，
+     * 统一存成负值，0 或缺失表示不要求低开。
+     */
+    private fun minGap(params: Map<String, String>): Double? =
+        number(params, listOf("低开幅度", "最小低开", "minGap"))
+            ?.takeIf { kotlin.math.abs(it) > 0.0 }
+            ?.let { -kotlin.math.abs(it) }
 
     /** 买入方式：写「次日开盘 / 开盘买 / next_open」都按次日开盘执行；其余按回踩。 */
     private fun buyModeIsNextOpen(params: Map<String, String>): Boolean {

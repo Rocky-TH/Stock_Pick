@@ -1,5 +1,6 @@
 package com.stockpick.domain.strategy.engine
 
+import com.stockpick.domain.strategy.model.BuyRules
 import com.stockpick.domain.strategy.model.DailyBar
 import com.stockpick.domain.strategy.model.KlineSeries
 import com.stockpick.domain.strategy.model.StrategyRules
@@ -138,6 +139,18 @@ object BacktestEngine {
         return out
     }
 
+    /**
+     * 入场价能不能接受。
+     *
+     * 追高上限走买入规则，保证「回测里能不能买」和 App 里「买点提示」是同一个数；
+     * 低开要求必须真的跌到阈值以下，否则这笔直接放弃（不是延后到更低的价位再买）。
+     */
+    private fun priceAllowed(entry: Double, signalClose: Double, buy: BuyRules): Boolean {
+        if (entry >= signalClose * (1.0 + buy.maxGapPct / PERCENT)) return false
+        val minGap = buy.minGapPct?.takeIf { it < 0.0 } ?: return true
+        return entry <= signalClose * (1.0 + minGap / PERCENT)
+    }
+
     /** 每日只留分数最高的 N 个，模拟有限资金；同分按代码稳定排序。 */
     private fun pickDaily(signals: List<BacktestSignal>, maxPerDay: Int): List<BacktestSignal> =
         signals.groupBy { it.date }.values.flatMap { items ->
@@ -156,8 +169,7 @@ object BacktestEngine {
         val entryBar = bars[candidate.index + 1]
         val entry = entryBar.open
         if (entry <= 0.0) return null
-        // 追高上限走买入规则，保证「回测里能不能买」和 App 里「买点提示」是同一个数
-        if (entry >= signalBar.close * (1.0 + rules.buy.maxGapPct / PERCENT)) return null
+        if (!priceAllowed(entry, signalBar.close, rules.buy)) return null
         if (entry >= signalBar.close * (1.0 + limitOf(candidate.symbol) * LIMIT_NEAR)) return null
 
         val sell = rules.sell

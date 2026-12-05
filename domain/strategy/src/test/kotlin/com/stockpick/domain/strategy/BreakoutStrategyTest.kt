@@ -172,6 +172,29 @@ class BreakoutStrategyTest {
     }
 
     @Test
+    fun `连涨超过上限不命中`() {
+        // 10.0 平盘 62 根后连涨 5 天：10.05/10.10/10.15/10.20/10.52，最后一天涨幅 3.1% 放量突破
+        val flat = List(62) { bar(DAY0.plusDays(it.toLong()), 10.0) }
+        val climb = (1..4).map { i ->
+            val c = 10.0 + i * 0.05
+            bar(DAY0.plusDays(61L + i), c, open = c, high = c, low = c)
+        }
+        val last = bar(DAY0.plusDays(66), 10.52, volume = 32_000L, open = 10.2, high = 10.55, low = 10.2)
+        val bars = flat + climb + last
+        assertFalse(picked(bars, rules().pick.copy(maxUpStreak = 4)))
+        assertTrue(picked(bars, rules().pick.copy(maxUpStreak = 5)))
+        assertTrue(picked(bars, rules().pick.copy(maxUpStreak = 0)))
+    }
+
+    @Test
+    fun `振幅超过上限不命中`() {
+        // 突破日振幅 (10.52-10.0)/10.0 ≈ 5.2%
+        assertFalse(picked(breakoutBars(), rules().pick.copy(maxRangePct = 4.0)))
+        assertTrue(picked(breakoutBars(), rules().pick.copy(maxRangePct = 6.0)))
+        assertTrue(picked(breakoutBars(), rules().pick.copy(maxRangePct = null)))
+    }
+
+    @Test
     fun `管理页参数解析支持新键`() {
         val pick = RuleParams.pick(
             mapOf(
@@ -197,6 +220,13 @@ class BreakoutStrategyTest {
         val buy = RuleParams.buy(mapOf("方式" to "次日开盘", "最大高开" to "0%"))
         assertEquals(BuyMode.NEXT_OPEN, buy.mode)
         assertEquals(0.0, buy.maxGapPct)
+
+        val lowOpen = RuleParams.buy(mapOf("方式" to "次日开盘", "低开幅度" to "-1%"))
+        assertEquals(-1.0, lowOpen.minGapPct)
+
+        val streak = RuleParams.pick(mapOf("连涨上限" to "4", "振幅上限" to "8"))
+        assertEquals(4, streak.maxUpStreak)
+        assertEquals(8.0, streak.maxRangePct)
 
         val sell = RuleParams.sell(mapOf("跌破均线" to "0", "止损" to "-6%", "持仓天数" to "20"))
         assertEquals(0, sell.breakMaDays)
@@ -298,6 +328,31 @@ class BacktestEngineTest {
         assertEquals(0, preset.sell.breakMaDays)
         assertEquals(BuyMode.NEXT_OPEN, preset.buy.mode)
         assertEquals(0.0, preset.buy.maxGapPct)
+        assertEquals(4, preset.pick.maxUpStreak)
+        assertEquals(-1.0, preset.buy.minGapPct)
+    }
+
+    @Test
+    fun `低开不够就放弃这一笔`() {
+        // 信号日收盘 10.5，要求开盘低开 1% 以上（≤10.395）
+        val series = { open: Double ->
+            listOf(
+                KlineSeries(
+                    code = "600519.SH",
+                    name = "测试股",
+                    bars = breakoutBars() +
+                        bar(DAY0.plusDays(63), open + 0.2, open = open, high = open + 0.3, low = open - 0.1),
+                ),
+            )
+        }
+        val dipRule = rules().copy(buy = BuyRules(mode = BuyMode.NEXT_OPEN, maxGapPct = 5.0, minGapPct = -1.0))
+        // 平开、高开都不算「低开 1%」
+        assertTrue(BacktestEngine.run(series(10.5), dipRule, config).trades.isEmpty())
+        assertTrue(BacktestEngine.run(series(10.45), dipRule, config).trades.isEmpty())
+        // 低开 1.4% 才成交
+        assertEquals(1, BacktestEngine.run(series(10.35), dipRule, config).trades.size)
+        // 关掉低开要求后平开也买
+        assertEquals(1, BacktestEngine.run(series(10.5), rules(), config).trades.size)
     }
 
     @Test

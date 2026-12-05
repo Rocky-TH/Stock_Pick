@@ -481,3 +481,48 @@
   last_run: 2026-12-05
   last_result: 通过
   evidence: tests/system/reports/STR-20261205-03-M12.md 第 4.3 节
+
+- id: STC-STR-025
+  title: 选股连涨上限与振幅上限拦截追高票
+  requirement: REQ-20261206-01
+  scenario: S-05、S-07
+  priority: P0
+  preconditions:
+    - 放量突破参数含 连涨上限=4，振幅上限未设
+  steps:
+    - 选股页运行策略，读摘要行的选股段
+    - 管理页把连涨上限改成 0，再运行同一股票池，对比入选数
+    - 管理页把振幅上限改成 8（再改成 4），观察入选数变化
+  expected:
+    - 摘要行出现「连涨≤4日」，且不含「振幅≤」（未设上限）
+    - 连涨上限置 0 后，连涨 5 天以上的突破票重新进入候选，入选数不减
+    - 振幅上限设 4 时，当日振幅超 4% 的票不再命中，理由在详情页可见
+    - 单测 `连涨超过上限不命中`、`振幅超过上限不命中` 覆盖
+  automated: true
+  last_run: 2026-12-06
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261206-01-M13.md 第 3 节、docs/preview-m13-pick.png
+
+- id: STC-STR-026
+  title: 低开才买与 1~4 日短线预设的回测口径
+  requirement: REQ-20261206-01
+  scenario: S-06
+  priority: P0
+  preconditions:
+    - tests/backtest/data/klines_long.csv 已生成（1012 只 / 2024-04 ~ 2026-12）
+    - 出厂参数：连涨≤4、低开≥1%、追高≤0%
+  steps:
+    - 运行 :domain:strategy:backtest，窗口 2024-07-01~2026-12-04
+    - 读「出厂参数」与「同一选股 + 1~4 日短线」两块，再读「不限低开」「去掉连涨上限」两个对照
+    - 分段跑 2024-07-01~2025-12-31 与 2026-01-01~2026-12-04
+    - 模拟器策略页确认「1~4日短线」默认停用、参数为 2.5/-3/4
+  expected:
+    - 出厂 51 笔、≥5% 占比 82.4%、平均 +2.93%、平均持有 3.6 日
+    - 短线 2.5/3/4 为 51 笔、胜率 78.4%、平均 +0.80%、平均持有 0.7 日
+    - 对照不限低开 125 笔 75.2%，去连涨上限 64 笔 76.6%，两条规则各自有效
+    - 训练段 37 笔 86.5%，验证段 14 笔 71.4%，方向一致未反转
+    - 「1~4日短线」在策略页显示为停用
+  automated: true
+  last_run: 2026-12-06
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261206-01-M13.md 第 4 节、tests/backtest/out/m13_kotlin_long.md、docs/preview-m13-sell.png

@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 /** 回归：merge 不能把用户对内置项（停用、改参）的修改覆盖回默认。 */
+@Suppress("TooManyFunctions") // 每个 case 就是一条「不许覆盖」的契约，拆开反而看不出成套
 class ManageDefaultsMergeTest {
 
     private fun emptySnapshot() = ManageSnapshot(
@@ -13,9 +14,9 @@ class ManageDefaultsMergeTest {
     )
 
     @Test
-    fun `merge 补齐九个内置策略且不预置股票池`() {
+    fun `merge 补齐十个内置策略且不预置股票池`() {
         val merged = ManageDefaults.merge(emptySnapshot())
-        assertEquals(9, merged.strategies.size)
+        assertEquals(10, merged.strategies.size)
         assertTrue(merged.pools.isEmpty())
         // 条件筛选出厂默认关闭：不能一装好就悄悄把票筛没
         assertTrue(merged.strategies.none { it.category == StrategyCategory.FILTER && it.enabled })
@@ -100,5 +101,51 @@ class ManageDefaultsMergeTest {
         val merged = ManageDefaults.merge(emptySnapshot().copy(strategies = listOf(edited)))
         val score = merged.strategies.first { it.id == ManageDefaults.STRATEGY_SCORE_FACTOR }
         assertEquals("50", score.params["趋势"])
+    }
+
+    @Test
+    fun `M12 出厂参数升级到 M13 并补上连涨与低开`() {
+        val m12Pick = linkedMapOf(
+            "突破天数" to "60",
+            "突破幅度" to "0.5%",
+            "量能倍数" to "3.0",
+            "量能上限" to "6.0",
+            "涨幅下限" to "3",
+            "涨幅上限" to "7",
+            "收盘分位" to "0.5",
+            "距MA20下限" to "6",
+            "距MA20上限" to "15",
+        )
+        val m12Buy = linkedMapOf("方式" to "次日开盘", "最大高开" to "0%")
+        val legacy = listOf(
+            ManageDefaults.strategies().first { it.id == ManageDefaults.STRATEGY_PICK_BREAKOUT }
+                .copy(params = m12Pick),
+            ManageDefaults.strategies().first { it.id == ManageDefaults.STRATEGY_BUY_BREAKOUT }
+                .copy(params = m12Buy),
+        )
+        val merged = ManageDefaults.merge(emptySnapshot().copy(strategies = legacy))
+        val pick = merged.strategies.first { it.id == ManageDefaults.STRATEGY_PICK_BREAKOUT }
+        val buy = merged.strategies.first { it.id == ManageDefaults.STRATEGY_BUY_BREAKOUT }
+        assertEquals("4", pick.params["连涨上限"])
+        assertEquals("-1%", buy.params["低开幅度"])
+    }
+
+    @Test
+    fun `用户改过的连涨上限不会被迁移覆盖`() {
+        val edited = ManageDefaults.strategies()
+            .first { it.id == ManageDefaults.STRATEGY_PICK_BREAKOUT }
+            .copy(params = ManageDefaults.BREAKOUT_PICK_PARAMS + ("连涨上限" to "6"))
+        val merged = ManageDefaults.merge(emptySnapshot().copy(strategies = listOf(edited)))
+        val pick = merged.strategies.first { it.id == ManageDefaults.STRATEGY_PICK_BREAKOUT }
+        assertEquals("6", pick.params["连涨上限"])
+    }
+
+    @Test
+    fun `1-4日短线模板默认停用`() {
+        val merged = ManageDefaults.merge(emptySnapshot())
+        val scalp = merged.strategies.first { it.id == ManageDefaults.STRATEGY_SELL_SCALP }
+        assertEquals(false, scalp.enabled)
+        assertEquals("4", scalp.params["持仓天数"])
+        assertTrue(merged.strategies.any { it.category == StrategyCategory.SELL && it.enabled })
     }
 }

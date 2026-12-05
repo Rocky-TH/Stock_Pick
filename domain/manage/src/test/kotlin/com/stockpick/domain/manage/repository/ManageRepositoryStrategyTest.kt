@@ -95,6 +95,6 @@ class ManageRepositoryStrategyTest {
         val repo = repository(store)
         repo.load()
         assertEquals(0, repo.state.value.pools.count { it.builtIn })
-        assertEquals(9, repo.state.value.strategies.count { it.builtIn })
+        assertEquals(10, repo.state.value.strategies.count { it.builtIn })
     }
 }

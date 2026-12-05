@@ -20,9 +20,15 @@ object ManageDefaults {
     const val STRATEGY_SELL_QUICK = "stg-sell-quick"
     const val STRATEGY_SCORE_BREAKOUT = "stg-score-breakout"
 
+    /** M13 新增：1~4 日短线（T+1 快打）的卖出模板，默认停用，由用户按需切换。 */
+    const val STRATEGY_SELL_SCALP = "stg-sell-scalp"
+
     /**
-     * 放量突破的出厂参数（M12 扩窗重标）：
-     * 60 日新高、量能 3~6 倍、涨幅 3~7%、收盘在上 50%、收盘距 20 日线 6~15%。
+     * 放量突破的出厂参数（M13 归因后重标）：
+     * 60 日新高、量能 3~6 倍、涨幅 3~7%、收盘在上 50%、收盘距 20 日线 6~15%、连涨不超过 4 天。
+     *
+     * 29 个月样本里，亏单的平均连涨天数是 4.4、赢单是 3.4——连涨 5 天以上再追，
+     * 接的是最后一棒，所以加一条「连涨上限」。
      */
     val BREAKOUT_PICK_PARAMS: Map<String, String> = linkedMapOf(
         "突破天数" to "60",
@@ -34,12 +40,17 @@ object ManageDefaults {
         "收盘分位" to "0.5",
         "距MA20下限" to "6",
         "距MA20上限" to "15",
+        "连涨上限" to "4",
     )
 
-    /** 突破买入的执行口径：信号次日开盘买，开盘高于信号日收盘（追高 > 0%）就放弃。 */
+    /**
+     * 突破买入的执行口径：信号次日开盘买；开盘高于信号日收盘（追高 > 0%）放弃，
+     * 且必须低开 1% 以上才买——数据上「等到跌一点再接」比「无条件开盘买」胜率高 10 个点。
+     */
     val BREAKOUT_BUY_PARAMS: Map<String, String> = linkedMapOf(
         "方式" to "次日开盘",
         "最大高开" to "0%",
+        "低开幅度" to "-1%",
     )
 
     /**
@@ -51,6 +62,20 @@ object ManageDefaults {
         "止盈" to "+5.5%",
         "止损" to "-6%",
         "持仓天数" to "30",
+        "跌破均线" to "0",
+    )
+
+    /**
+     * 1~4 日短线（T+1 快打，M13 新增模板，默认停用）：止盈 2.5%、止损 3%、最多持有 4 日。
+     *
+     * 同一套选股 + 低开 1% 的进场上，48 笔里 77.1% 是赚的、平均每笔 +0.71%，
+     * 平均持有 0.6 日（多数在进场当天就摸到 +2.5%）。想要单笔更厚可以换 4/4/4
+     * （70.8% 胜率、+1.39%），但那是「少赢几次、每次多赢」，与「尽量每次都赚」是两个方向。
+     */
+    val SCALP_SELL_PARAMS: Map<String, String> = linkedMapOf(
+        "止盈" to "+2.5%",
+        "止损" to "-3%",
+        "持仓天数" to "4",
         "跌破均线" to "0",
     )
 
@@ -137,6 +162,14 @@ object ManageDefaults {
             params = QUICK_SELL_PARAMS,
             builtIn = true,
         ),
+        StrategyItem(
+            id = STRATEGY_SELL_SCALP,
+            category = StrategyCategory.SELL,
+            name = "1~4日短线",
+            params = SCALP_SELL_PARAMS,
+            enabled = false,
+            builtIn = true,
+        ),
     )
 
     fun snapshot(): ManageSnapshot = ManageSnapshot(pools = pools(), strategies = strategies())
@@ -184,9 +217,20 @@ object ManageDefaults {
         return item.copy(params = FACTORY_PARAMS[item.id] ?: item.params)
     }
 
-    /** M10/M11/M12-beta 出厂参数留档，只用于识别「用户没动过」。 */
+    /** M10/M11/M12 出厂参数留档，只用于识别「用户没动过」。 */
     private val LEGACY_PRESET_PARAMS: Map<String, List<Map<String, String>>> = mapOf(
         STRATEGY_PICK_BREAKOUT to listOf(
+            linkedMapOf(
+                "突破天数" to "60",
+                "突破幅度" to "0.5%",
+                "量能倍数" to "3.0",
+                "量能上限" to "6.0",
+                "涨幅下限" to "3",
+                "涨幅上限" to "7",
+                "收盘分位" to "0.5",
+                "距MA20下限" to "6",
+                "距MA20上限" to "15",
+            ),
             linkedMapOf(
                 "突破天数" to "10",
                 "突破幅度" to "0.5%",
@@ -197,6 +241,10 @@ object ManageDefaults {
             ),
         ),
         STRATEGY_BUY_BREAKOUT to listOf(
+            linkedMapOf(
+                "方式" to "次日开盘",
+                "最大高开" to "0%",
+            ),
             linkedMapOf(
                 "方式" to "次日开盘",
                 "最大高开" to "5%",
