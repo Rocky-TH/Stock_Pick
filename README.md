@@ -6,10 +6,10 @@ A 股选股 Android App：接入行情平台获取准实时数据，用可配置
 
 ## 当前状态
 
-- 阶段：**M11 筛选三维度、池级本地数据与北向每日刷新已完成**（换手率/PE/PB 进入条件筛选；分时只同步「保留本地数据」打开的池并清理关掉的池；北向每个交易日首轮刷新一次并落库）
+- 阶段：**M12 分时落库随池、日线多源兜底与策略扩窗再寻优已完成**（关掉的池连详情页临时抓的分时也不落库；日线走「腾讯 → 新浪 → 东财」源链；出厂策略按 29 个月 / 1012 只真实日线重标，149 笔里 71.8% 的操作收益 ≥5%、平均每笔 +1.59%）
 - 代码：`gradle :app:assembleDebug test detekt` 在 JDK 17 + Android SDK 35 环境实跑通过，产物 `app/build/outputs/apk/debug/app-debug.apk`
-- 测试：238 条单元测试全绿（34 个测试类）；系统用例 54 条（有效 53 条、废弃 1 条）全部通过，报告见 `tests/system/reports/STR-20261205-02-M11.md`
-- 文档：场景功能描述 v2.5、开发规范、8 份功能块详细设计、M1/M2/M3A/M3B/M4/M5/M6/M7/M8/M9/M10/M11 设计文档均已完成
+- 测试：247 条单元测试全绿（34 个测试类）；系统用例 60 条（有效 59 条、废弃 1 条）全部通过，报告见 `tests/system/reports/STR-20261205-03-M12.md`
+- 文档：场景功能描述 v2.5、开发规范、8 份功能块详细设计、M1/M2/M3A/M3B/M4/M5/M6/M7/M8/M9/M10/M11/M12 设计文档均已完成
 
 ## 构建前置条件
 
@@ -270,6 +270,27 @@ gradle :domain:strategy:backtest -PbacktestArgs="--grid --start 2026-11-02 --end
 ![北向当日首次刷新：命中 0/新抓 17](docs/preview-m11-north-first.png)
 
 ![同日再同步：命中 16/新抓 1（今日已刷新）](docs/preview-m11-north-cached.png)
+## 分时落库随池、多源兜底与策略扩窗速览（M12）
+
+- **关池就是不落库**：`DbIntradaySource` 先算 `persist = keep(symbol)`，关掉的池既不读旧库（避免展示马上要被清掉的数据）、抓成功也不写库。实测：清掉茅台分时（库内 3856 行、茅台 0 行）→ 关池 → 打开详情，分时照常画出但库里仍是 0 行；开池再看，241 行写回。
+- **日线源链**：`CachingKlineSource` 收一个源列表（腾讯 → 新浪 → 东财），命中即落盘，全失败才退回盘上旧数据，并按源统计命中/未命中。新浪需要 `Referer`，量按「股」报，解析时除以 100 转手。
+- **回测扩到 29 个月**：腾讯 `fqkline` 一次可取 640 根，抓出 2024-04 ~ 2026-12、1012 只、633,982 行。原 `klines_2026.csv` 的 6~8 月其实因 62 根预热不可用，这是 M10 结论偏薄的原因。
+- **策略重标**：新增量能上限（3~6 倍）与距 MA20 窗口（6~15%）、收盘价止损（盘中插针不扫损）、追高 0%、持有 30 日、不破线。29 个月 149 笔：**71.8% 的操作 ≥5%**、胜率 71.8%、平均 **+1.59%**（M10 的 11 月口径为 47.1% / +0.70%）。
+- **90% 为什么达不到**：同一批 252 个信号里，入场后 20 日内最高价触及 +5% 的只有 177 个（70.2%）——价格没到过的部分，任何止盈规则都变不出收益。71.8% 已贴着这个上界（超出部分来自 20 日之后才止盈的单）。
+- **一处口径修复**：回测的追高闸门原来读 `BacktestConfig.maxGapPct`（默认 5%），不是买入规则的 0%，导致 Kotlin 243 笔 vs Python 149 笔；改读 `rules.buy.maxGapPct` 后两侧完全一致。
+
+![策略页：量能上限=6.0、距MA20下限=6、距MA20上限=15](docs/preview-m12-strategy.png)
+
+![卖出策略：止盈+5.5%、止损-6%、持仓天数=30、跌破均线=0](docs/preview-m12-sell.png)
+
+![运行摘要：量能3~6倍 · 涨幅3~7% · 距MA20 6~15% · 持有≤30日](docs/preview-m12-run.png)
+
+![缓存页：源链「腾讯 → 新浪 → 东财」，分时 17 只、命中 10/未命中 0](docs/preview-m12-cache.png)
+
+![关池后详情页仍显示完整分时，但库里没有该票数据](docs/preview-m12-detail-nopool.png)
+
+![重新打开开关后再看，分时写回本地库](docs/preview-m12-detail-persist.png)
+
 ## 文档
 
 | 文档 | 路径 |
@@ -298,9 +319,10 @@ gradle :domain:strategy:backtest -PbacktestArgs="--grid --start 2026-11-02 --end
 | M9 设计 | `docs/design/DS-20261203-01-M9定时同步与分时北向明细.md` |
 | M10 设计 | `docs/design/DS-20261205-01-M10热门短线策略拆分与回测验证.md` |
 | M11 设计 | `docs/design/DS-20261205-02-M11筛选维度池开关与北向每日刷新.md` |
+| M12 设计 | `docs/design/DS-20261205-03-M12分时落库随池多源兜底与策略扩窗再寻优.md` |
 | 界面截图 | `docs/preview-home-quote.png`（自选行情）<br>`docs/preview-quote-detail.png`（行情 K 线详情）<br>`docs/preview-pick-list.png`（选股结果）<br>`docs/preview-pick-detail.png`（个股详情）<br>`docs/preview-pick-only.png`（只看入选）<br>`docs/preview-market-debug.png`（行情自检）<br>`docs/preview-manage-source.png`（数据源页）<br>`docs/preview-manage-pool.png`（股票池）<br>`docs/preview-manage-strategy.png`（策略）<br>`docs/preview-market-custom.png`（自定义源接管报价）<br>`docs/preview-manage-source-json.png`（JSON 协议源）<br>`docs/preview-manage-cookie.png`（雪球凭证）<br>`docs/preview-manage-confirm.png`（删除确认） |
 | 系统测试用例库 | `tests/system/cases/INDEX.md` |
-| 系统测试报告 | `tests/system/reports/STR-20261205-02-M11.md`（M11）<br>`tests/system/reports/STR-20261205-01-M10.md`（M10）<br>`tests/system/reports/STR-20261203-01-M9.md`（M9）<br>`tests/system/reports/STR-20261202-02-M8.md`（M8）<br>`tests/system/reports/STR-20261202-01-M7.md`（M7）<br>`tests/system/reports/STR-20261201-01-M6.md`（M6）<br>`tests/system/reports/STR-20261130-01-M5.md`（M5）<br>`tests/system/reports/STR-20261129-01-M4.md`（M4）<br>`tests/system/reports/STR-20261127-02-M3B.md`（M3B）<br>`tests/system/reports/STR-20261127-01-M3A.md`（M3A）<br>`tests/system/reports/STR-20261125-01-M2R.md`（M2 修订）<br>`tests/system/reports/STR-20261123-01-M2.md`（M2）<br>`tests/system/reports/STR-20261121-01-M1.md`（M1） |
+| 系统测试报告 | `tests/system/reports/STR-20261205-03-M12.md`（M12）<br>`tests/system/reports/STR-20261205-02-M11.md`（M11）<br>`tests/system/reports/STR-20261205-01-M10.md`（M10）<br>`tests/system/reports/STR-20261203-01-M9.md`（M9）<br>`tests/system/reports/STR-20261202-02-M8.md`（M8）<br>`tests/system/reports/STR-20261202-01-M7.md`（M7）<br>`tests/system/reports/STR-20261201-01-M6.md`（M6）<br>`tests/system/reports/STR-20261130-01-M5.md`（M5）<br>`tests/system/reports/STR-20261129-01-M4.md`（M4）<br>`tests/system/reports/STR-20261127-02-M3B.md`（M3B）<br>`tests/system/reports/STR-20261127-01-M3A.md`（M3A）<br>`tests/system/reports/STR-20261125-01-M2R.md`（M2 修订）<br>`tests/system/reports/STR-20261123-01-M2.md`（M2）<br>`tests/system/reports/STR-20261121-01-M1.md`（M1） |
 
 ## 下一步
 

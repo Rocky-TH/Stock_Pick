@@ -149,26 +149,59 @@ class BreakoutStrategyTest {
     }
 
     @Test
+    fun `量能超过上限不命中`() {
+        // 20 日均量含当日（与回测脚本同口径）：8 万手摊进均量后是 5.9 倍，
+        // 上限收到 5 倍就挡掉，关闭上限（0）则放行
+        val bars = breakoutBars().toMutableList()
+        bars[bars.lastIndex] = bars.last().copy(volume = 80_000L)
+        assertFalse(picked(bars, rules().pick.copy(volumeMaxMultiple = 5.0)))
+        assertTrue(picked(bars, rules().pick.copy(volumeMaxMultiple = 0.0)))
+        assertTrue(picked(bars, rules().pick.copy(volumeMaxMultiple = 6.0)))
+    }
+
+    @Test
+    fun `收盘离20日线太远不命中`() {
+        // 收盘 10.5 距 20 日线约 +4%：低于 6% 的下限，说明还没真正启动
+        assertFalse(picked(breakoutBars(), rules().pick.copy(ma20DistMinPct = 6.0)))
+
+        // 下限放到 3% 就通过；再要求不超过 5% 也仍然通过（实测距 MA20 约 4.7%）
+        assertTrue(picked(breakoutBars(), rules().pick.copy(ma20DistMinPct = 3.0)))
+        assertTrue(picked(breakoutBars(), rules().pick.copy(ma20DistMinPct = 3.0, ma20DistMaxPct = 5.0)))
+        // 上限收到 2% 就应该被挡掉
+        assertFalse(picked(breakoutBars(), rules().pick.copy(ma20DistMaxPct = 2.0)))
+    }
+
+    @Test
     fun `管理页参数解析支持新键`() {
         val pick = RuleParams.pick(
             mapOf(
-                "突破天数" to "10",
-                "量能倍数" to "2.0",
-                "涨幅上限" to "9.5%",
-                "收盘分位" to "0.85",
+                "突破天数" to "60",
+                "量能倍数" to "3.0",
+                "量能上限" to "6.0",
+                "涨幅下限" to "3",
+                "涨幅上限" to "7%",
+                "收盘分位" to "0.5",
+                "距MA20下限" to "6%",
+                "距MA20上限" to "15%",
             ),
         )
-        assertEquals(10, pick.lookback)
-        assertEquals(2.0, pick.volumeMultiple)
-        assertEquals(9.5, pick.changeMaxPct)
-        assertEquals(0.85, pick.closePosMin)
-        val buy = RuleParams.buy(mapOf("方式" to "次日开盘", "最大高开" to "5%"))
+        assertEquals(60, pick.lookback)
+        assertEquals(3.0, pick.volumeMultiple)
+        assertEquals(6.0, pick.volumeMaxMultiple)
+        assertEquals(3.0, pick.changeMinPct)
+        assertEquals(7.0, pick.changeMaxPct)
+        assertEquals(0.5, pick.closePosMin)
+        assertEquals(6.0, pick.ma20DistMinPct)
+        assertEquals(15.0, pick.ma20DistMaxPct)
+
+        val buy = RuleParams.buy(mapOf("方式" to "次日开盘", "最大高开" to "0%"))
         assertEquals(BuyMode.NEXT_OPEN, buy.mode)
-        assertEquals(5.0, buy.maxGapPct)
-        val sell = RuleParams.sell(mapOf("跌破均线" to "5", "止损" to "-8%", "持仓天数" to "3"))
-        assertEquals(5, sell.breakMaDays)
-        assertEquals(8.0, sell.stopLossPct)
-        assertEquals(3, sell.holdingDays)
+        assertEquals(0.0, buy.maxGapPct)
+
+        val sell = RuleParams.sell(mapOf("跌破均线" to "0", "止损" to "-6%", "持仓天数" to "20"))
+        assertEquals(0, sell.breakMaDays)
+        assertEquals(6.0, sell.stopLossPct)
+        assertEquals(20, sell.holdingDays)
     }
 }
 
@@ -176,6 +209,7 @@ class BacktestEngineTest {
     private val config = BacktestConfig(
         start = DAY0.plusDays(60),
         end = DAY0.plusDays(70),
+        stopOnClose = false,
     )
 
     private fun run(after: List<DailyBar>): List<com.stockpick.domain.strategy.engine.BacktestTrade> {
@@ -216,6 +250,18 @@ class BacktestEngineTest {
     }
 
     @Test
+    fun `追高上限取买入规则 高开超过0%就不买`() {
+        // 出厂预设追高上限是 0%：次日开盘 10.6 高于信号日收盘 10.5，即使只高开 1% 也放弃
+        val bars = breakoutBars() +
+            bar(DAY0.plusDays(63), 11.2, open = 10.6, high = 11.2, low = 10.55)
+        val series = listOf(KlineSeries(code = "600519.SH", name = "测试股", bars = bars))
+        val strict = rules().copy(buy = BuyRules(mode = BuyMode.NEXT_OPEN, maxGapPct = 0.0))
+        assertTrue(BacktestEngine.run(series, strict, config).trades.isEmpty())
+        // 同一根日线，上限放回 5% 就能成交
+        assertEquals(1, BacktestEngine.run(series, rules(), config).trades.size)
+    }
+
+    @Test
     fun `找不到次日开盘就不开仓`() {
         val bars = breakoutBars()
         val series = listOf(KlineSeries(code = "600519.SH", name = "测试股", bars = bars))
@@ -239,14 +285,40 @@ class BacktestEngineTest {
     @Test
     fun `出厂预设就是回测验证过的那一套`() {
         val preset = BacktestCli.breakoutRules()
-        assertEquals(10, preset.pick.lookback)
-        assertEquals(2.0, preset.pick.volumeMultiple)
-        assertEquals(0.85, preset.pick.closePosMin)
-        assertEquals(9.5, preset.pick.changeMaxPct ?: 0.0)
+        assertEquals(60, preset.pick.lookback)
+        assertEquals(3.0, preset.pick.volumeMultiple)
+        assertEquals(6.0, preset.pick.volumeMaxMultiple)
+        assertEquals(0.5, preset.pick.closePosMin)
+        assertEquals(7.0, preset.pick.changeMaxPct ?: 0.0)
+        assertEquals(6.0, preset.pick.ma20DistMinPct)
+        assertEquals(15.0, preset.pick.ma20DistMaxPct)
         assertEquals(5.5, preset.sell.takeProfitPct)
-        assertEquals(8.0, preset.sell.stopLossPct)
-        assertEquals(3, preset.sell.holdingDays)
-        assertEquals(5, preset.sell.breakMaDays)
+        assertEquals(6.0, preset.sell.stopLossPct)
+        assertEquals(30, preset.sell.holdingDays)
+        assertEquals(0, preset.sell.breakMaDays)
         assertEquals(BuyMode.NEXT_OPEN, preset.buy.mode)
+        assertEquals(0.0, preset.buy.maxGapPct)
+    }
+
+    @Test
+    fun `收盘价止损按收盘成交 盘中插针不扫损`() {
+        // 盘中最低 9.0 已破 6% 止损位，但收盘 10.4 又拉回来：收盘价口径不算止损
+        val bars = breakoutBars() +
+            bar(DAY0.plusDays(63), 10.4, open = 10.0, high = 10.5, low = 9.0) +
+            bar(DAY0.plusDays(64), 11.2, open = 10.4, high = 11.2, low = 10.3)
+        val series = listOf(KlineSeries(code = "600519.SH", name = "测试股", bars = bars))
+        val onClose = BacktestEngine.run(
+            series,
+            rules(),
+            config.copy(stopOnClose = true),
+        ).trades.single()
+        assertEquals(ExitReason.TAKE_PROFIT, onClose.reason)
+
+        val intraday = BacktestEngine.run(
+            series,
+            rules(),
+            config.copy(stopOnClose = false),
+        ).trades.single()
+        assertEquals(ExitReason.STOP_LOSS, intraday.reason)
     }
 }

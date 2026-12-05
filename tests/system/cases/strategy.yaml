@@ -422,3 +422,62 @@
   last_run: 2026-12-05
   last_result: 通过
   evidence: docs/preview-m11-filter-summary.png、docs/preview-m11-filter-reason.png
+
+- id: STC-STR-022
+  title: 选股新增量能上限与距MA20 窗口判定
+  requirement: REQ-20261205-03
+  scenario: S-05、S-07
+  priority: P0
+  preconditions:
+    - 放量突破参数含 量能上限=6.0、距MA20下限=6、距MA20上限=15
+  steps:
+    - 选股页运行策略，读摘要行
+    - 管理页把量能上限改小（如 1.0）再运行，观察命中数变化
+    - 管理页把距MA20下限改大（如 30）再运行，观察命中数变化
+  expected:
+    - 摘要行出现「量能3~6倍 · 涨幅3~7% · 距MA20 6~15%」
+    - 量能超上限的票不再命中（单测 BreakoutStrategyTest 覆盖）
+    - 距 20 日线不足下限的票不再命中，理由可在详情页看到未通过
+  automated: true
+  last_run: 2026-12-05
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261205-03-M12.md 第 5.3 节、docs/preview-m12-run.png
+
+- id: STC-STR-023
+  title: 扩窗回测复现 29 个月成绩并与 Python 研究脚本对齐
+  requirement: REQ-20261205-03
+  scenario: S-05
+  priority: P0
+  preconditions:
+    - tests/backtest/data/klines_long.csv 已生成（1012 只 / 2024-04 ~ 2026-12）
+  steps:
+    - 运行 :domain:strategy:backtest，窗口 2024-07-01~2026-12-04，--stop-on-close true
+    - 对照 python tools/backtest/stop_mode_m12.py 的同参数结果
+    - 读报告里的天花板表
+  expected:
+    - 149 笔、≥5% 占比 71.8%、胜率 71.8%、平均 +1.59%、平均持有 5.2 日
+    - 出场只有止盈 107 笔与止损 42 笔，无到期单
+    - 信号 252 笔、20 日触及 +5% 为 177/252（70.2%），即 90% 不可达
+  automated: true
+  last_run: 2026-12-05
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261205-03-M12.md 第 4 节、tests/backtest/out/m12_kotlin_long.md
+
+- id: STC-STR-024
+  title: 追高上限取买入规则而非回测配置
+  requirement: REQ-20261205-03
+  scenario: S-06
+  priority: P1
+  preconditions:
+    - 买入策略 突破买入 最大高开=0%
+  steps:
+    - 构造信号次日开盘高于信号日收盘 1% 的样本跑回测
+    - 把买入规则的最大高开改成 5% 再跑同一批样本
+  expected:
+    - 0% 口径下不开仓（无成交）
+    - 5% 口径下成交 1 笔
+    - 单测 `追高上限取买入规则 高开超过0%就不买` 覆盖
+  automated: true
+  last_run: 2026-12-05
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261205-03-M12.md 第 4.3 节

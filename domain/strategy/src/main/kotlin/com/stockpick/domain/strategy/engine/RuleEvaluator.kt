@@ -35,9 +35,14 @@ object RuleEvaluator {
             val volume = bars.last().volume.toDouble()
             if (metrics.avgVolume20 <= 0.0 || volume < metrics.avgVolume20 * rules.volumeMultiple) return false
         }
+        if (rules.volumeMaxMultiple > 0.0) {
+            val volume = bars.last().volume.toDouble()
+            if (metrics.avgVolume20 > 0.0 && volume > metrics.avgVolume20 * rules.volumeMaxMultiple) return false
+        }
         if (rules.changeMinPct != null && changePct < rules.changeMinPct) return false
         if (rules.changeMaxPct != null && changePct > rules.changeMaxPct) return false
         if (rules.closePosMin > 0.0 && metrics.closePos < rules.closePosMin) return false
+        if (!ma20DistPassed(metrics, close, rules)) return false
         if (rules.lookback > 0) {
             if (metrics.priorHigh <= 0.0) return false
             val threshold = metrics.priorHigh * (1.0 + rules.breakoutPct / PERCENT)
@@ -45,6 +50,19 @@ object RuleEvaluator {
         }
         val threshold = metrics.ma20 * (1.0 + rules.breakoutPct / PERCENT)
         return close > threshold && metrics.ma5 > metrics.ma20
+    }
+
+    /**
+     * 收盘距 20 日线的幅度窗口：太低说明还没启动，太高说明已经站在山顶上。
+     * 两端都可留空；20 日线缺失时按通过处理（数据不足由突破条件自己兜住）。
+     */
+    private fun ma20DistPassed(metrics: StrategyMetrics, close: Double, rules: PickRules): Boolean {
+        if (rules.ma20DistMinPct == null && rules.ma20DistMaxPct == null) return true
+        if (metrics.ma20 <= 0.0) return true
+        val dist = (close / metrics.ma20 - 1.0) * PERCENT
+        if (rules.ma20DistMinPct != null && dist < rules.ma20DistMinPct) return false
+        if (rules.ma20DistMaxPct != null && dist > rules.ma20DistMaxPct) return false
+        return true
     }
 
     /** 回踩买点：收盘回落到 5 日线下方 `pullbackPct` 以上，但仍在 20 日线上方。 */

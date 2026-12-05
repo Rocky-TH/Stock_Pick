@@ -29,9 +29,12 @@ object RuleParams {
             breakoutPct = breakout,
             lookback = lookback,
             volumeMultiple = magnitude(params, listOf("量能倍数", "放量倍数", "volMultiple")) ?: 0.0,
+            volumeMaxMultiple = magnitude(params, listOf("量能上限", "量能上限倍数", "volMax")) ?: 0.0,
             changeMinPct = number(params, listOf("涨幅下限", "changeMin")),
             changeMaxPct = number(params, listOf("涨幅上限", "changeMax")),
             closePosMin = number(params, listOf("收盘分位", "closePos"))?.coerceIn(0.0, 1.0) ?: 0.0,
+            ma20DistMinPct = number(params, listOf("距MA20下限", "距20日线下限", "dist20Min")),
+            ma20DistMaxPct = number(params, listOf("距MA20上限", "距20日线上限", "dist20Max")),
         )
     }
 

@@ -20,31 +20,38 @@ object ManageDefaults {
     const val STRATEGY_SELL_QUICK = "stg-sell-quick"
     const val STRATEGY_SCORE_BREAKOUT = "stg-score-breakout"
 
-    /** 放量突破的出厂参数：10 日新高、量能 2 倍、涨幅 2~9.5%、收盘在上 15%。 */
+    /**
+     * 放量突破的出厂参数（M12 扩窗重标）：
+     * 60 日新高、量能 3~6 倍、涨幅 3~7%、收盘在上 50%、收盘距 20 日线 6~15%。
+     */
     val BREAKOUT_PICK_PARAMS: Map<String, String> = linkedMapOf(
-        "突破天数" to "10",
+        "突破天数" to "60",
         "突破幅度" to "0.5%",
-        "量能倍数" to "2.0",
-        "涨幅下限" to "2",
-        "涨幅上限" to "9.5",
-        "收盘分位" to "0.85",
+        "量能倍数" to "3.0",
+        "量能上限" to "6.0",
+        "涨幅下限" to "3",
+        "涨幅上限" to "7",
+        "收盘分位" to "0.5",
+        "距MA20下限" to "6",
+        "距MA20上限" to "15",
     )
 
-    /** 突破买入的执行口径：信号次日开盘买，高开超过 5% 放弃。 */
+    /** 突破买入的执行口径：信号次日开盘买，开盘高于信号日收盘（追高 > 0%）就放弃。 */
     val BREAKOUT_BUY_PARAMS: Map<String, String> = linkedMapOf(
         "方式" to "次日开盘",
-        "最大高开" to "5%",
+        "最大高开" to "0%",
     )
 
     /**
-     * 短线快打：止盈 5.5%（扣费后 +5.25%）、最多持有 3 日、跌破 5 日线先离场、8% 硬止损兜底。
-     * 止损放宽是为了不被日内插针扫掉——真正控亏的是「破 5 日线」，11 月实测该口径平均亏损约 -3.5%。
+     * 短线快打（M12 扩窗重标）：止盈 5.5%（扣费后 +5.25%）、收盘跌破 6% 才止损、最多持有 30 日。
+     * 实测 149 笔里 72% 能拿到 ≥5%、平均每笔 +1.6%；破线离场反而把赢家砍在半路，已关闭。
+     * 持有上限从 20 日放到 30 日：到期强平那部分本身就是亏的，放宽后 71.8%（20 日 69.1%）。
      */
     val QUICK_SELL_PARAMS: Map<String, String> = linkedMapOf(
         "止盈" to "+5.5%",
-        "止损" to "-8%",
-        "持仓天数" to "3",
-        "跌破均线" to "5",
+        "止损" to "-6%",
+        "持仓天数" to "30",
+        "跌破均线" to "0",
     )
 
     /** 突破强度打分：突破 30 / 量能爆发 35 / 动量 20 / 位置 15。 */
@@ -158,9 +165,64 @@ object ManageDefaults {
         val missingStrategies = strategies().filter { def -> snapshot.strategies.none { it.id == def.id } }
         return snapshot.copy(
             pools = keptPools + missingPools,
-            strategies = supersedeLegacy((snapshot.strategies + missingStrategies).map(::migrateScore)),
+            strategies = supersedeLegacy(
+                (snapshot.strategies + missingStrategies).map(::migrateScore).map(::migrateM11Presets),
+            ),
         )
     }
+
+    /**
+     * M11 的出厂参数升级到 M12 扩窗重标版：只在用户**没改过**参数时替换。
+     *
+     * 上次的默认值是 M10/M11 定的（10 日新高、2 倍量、3 日快打），换到新标定后
+     * 同一个策略名下的口径必须跟着变，否则界面上写着一套、回测报告又是另一套。
+     * M12 中途还发过一版「持有 20 日」的预设，也一并当成旧值升级到 30 日。
+     */
+    private fun migrateM11Presets(item: StrategyItem): StrategyItem {
+        val legacy = LEGACY_PRESET_PARAMS[item.id] ?: return item
+        if (legacy.none { it == item.params }) return item
+        return item.copy(params = FACTORY_PARAMS[item.id] ?: item.params)
+    }
+
+    /** M10/M11/M12-beta 出厂参数留档，只用于识别「用户没动过」。 */
+    private val LEGACY_PRESET_PARAMS: Map<String, List<Map<String, String>>> = mapOf(
+        STRATEGY_PICK_BREAKOUT to listOf(
+            linkedMapOf(
+                "突破天数" to "10",
+                "突破幅度" to "0.5%",
+                "量能倍数" to "2.0",
+                "涨幅下限" to "2",
+                "涨幅上限" to "9.5",
+                "收盘分位" to "0.85",
+            ),
+        ),
+        STRATEGY_BUY_BREAKOUT to listOf(
+            linkedMapOf(
+                "方式" to "次日开盘",
+                "最大高开" to "5%",
+            ),
+        ),
+        STRATEGY_SELL_QUICK to listOf(
+            linkedMapOf(
+                "止盈" to "+5.5%",
+                "止损" to "-8%",
+                "持仓天数" to "3",
+                "跌破均线" to "5",
+            ),
+            linkedMapOf(
+                "止盈" to "+5.5%",
+                "止损" to "-6%",
+                "持仓天数" to "20",
+                "跌破均线" to "0",
+            ),
+        ),
+    )
+
+    private val FACTORY_PARAMS: Map<String, Map<String, String>> = mapOf(
+        STRATEGY_PICK_BREAKOUT to BREAKOUT_PICK_PARAMS,
+        STRATEGY_BUY_BREAKOUT to BREAKOUT_BUY_PARAMS,
+        STRATEGY_SELL_QUICK to QUICK_SELL_PARAMS,
+    )
 
     /**
      * M10 起短线四件套成为出厂启用项，这里处理老档里四条旧策略的去留：

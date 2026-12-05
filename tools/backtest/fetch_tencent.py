@@ -18,7 +18,7 @@ import time
 import urllib.request
 
 KLINE = ("https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
-         "?param={sym},day,{beg},{end},320,qfq")
+         "?param={sym},day,{beg},{end},{bars},qfq")
 CLIST = ("https://push2.eastmoney.com/api/qt/clist/get?"
          "pn={pn}&pz=100&po=1&np=1&fltt=2&invt=2&fid=f6"
          "&fs=m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23&fields=f12,f13,f14,f6")
@@ -88,8 +88,8 @@ def to_symbol(sym: str) -> str:
     return f"{sym[2:]}.{'SH' if sym.startswith('sh') else 'SZ'}"
 
 
-def fetch(sym: str, beg: str, end: str, retries: int = 3) -> tuple[str, list[list[str]]]:
-    url = KLINE.format(sym=sym, beg=beg, end=end)
+def fetch(sym: str, beg: str, end: str, bars: int = 320, retries: int = 3) -> tuple[str, list[list[str]]]:
+    url = KLINE.format(sym=sym, beg=beg, end=end, bars=bars)
     for attempt in range(retries):
         try:
             data = http_json(url)
@@ -109,11 +109,19 @@ def main() -> int:
                         help=">0 时改为对种子清单等距抽样（榜单被限流时的回退）")
     parser.add_argument("--beg", default="2026-06-01")
     parser.add_argument("--end", default="2026-12-31")
+    parser.add_argument("--bars", type=int, default=320, help="每只取多少根日线（腾讯上限 640）")
+    parser.add_argument("--reuse", default="", help="从已有 CSV 复用股票清单，避免重新抓榜单")
     parser.add_argument("--workers", type=int, default=6)
     parser.add_argument("--out", default=os.path.join(root, "tests/backtest/data/klines_2026.csv"))
     args = parser.parse_args()
 
-    symbols = from_seed(args.seed_every) if args.seed_every > 0 else ranking(args.top)
+    if args.reuse:
+        import csv as _csv
+        with open(args.reuse, encoding="utf-8") as fh:
+            symbols = sorted({r["symbol"] for r in _csv.DictReader(fh)})
+        symbols = [("sh" if s.endswith(".SH") else "sz") + s.split(".")[0] for s in symbols]
+    else:
+        symbols = from_seed(args.seed_every) if args.seed_every > 0 else ranking(args.top)
     print(f"样本 {len(symbols)} 只", flush=True)
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     rows = 0
@@ -123,7 +131,7 @@ def main() -> int:
         fh.write("symbol,date,open,high,low,close,volume,amount,turnover,pct\n")
         prev_close: dict[str, float] = {}
         with futures.ThreadPoolExecutor(max_workers=args.workers) as pool:
-            tasks = {pool.submit(fetch, s, args.beg, args.end): s for s in symbols}
+            tasks = {pool.submit(fetch, s, args.beg, args.end, args.bars): s for s in symbols}
             done = 0
             for task in futures.as_completed(tasks):
                 sym, klines = task.result()

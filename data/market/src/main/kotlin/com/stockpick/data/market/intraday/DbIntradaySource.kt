@@ -14,16 +14,22 @@ import kotlinx.coroutines.withContext
  * - 交易时段内命中同一交易日的库数据 → 只在 [LIVE_TTL_MS] 内复用，
  *   超过就重抓一次（分时是最需要「新」的数据，不能整段缓存）；
  * - 抓取失败时退回库里的旧序列，没有旧数据才报错。
+ *
+ * [keep] 决定这只票的分时能不能进本地库：股票池关掉「保留本地数据」后，
+ * 详情页临时抓的分时也只用于本次展示，既不入库、也不再读旧库，
+ * 避免「关了开关，翻一下详情又悄悄存回来」。
  */
 class DbIntradaySource(
     private val store: IntradayStore,
     private val remote: IntradaySource,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val keep: (String) -> Boolean = { true },
 ) : IntradaySource {
 
     override suspend fun series(symbol: String, force: Boolean): Outcome<IntradaySeries> =
         withContext(Dispatchers.IO) {
-            val stored = store.readSeries(symbol)
+            val persist = keep(symbol)
+            val stored = if (persist) store.readSeries(symbol) else null
             if (!force && stored != null && fresh(stored)) {
                 return@withContext Outcome.Success(stored.copy(fromCache = true))
             }
@@ -37,9 +43,12 @@ class DbIntradaySource(
                 }
                 is Outcome.Success -> {
                     val series = result.data.copy(fetchedAt = clock(), fromCache = false)
-                    store.writeSeries(series)
-                    val pruneBefore = TradingCalendar.localNow(clock()).toLocalDate().minusDays(KEEP_DAYS).toString()
-                    store.pruneIntraday(pruneBefore)
+                    if (persist) {
+                        store.writeSeries(series)
+                        val pruneBefore = TradingCalendar.localNow(clock()).toLocalDate()
+                            .minusDays(KEEP_DAYS).toString()
+                        store.pruneIntraday(pruneBefore)
+                    }
                     Outcome.Success(series)
                 }
             }

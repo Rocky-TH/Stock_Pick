@@ -35,15 +35,7 @@ object StrategyRulesBuilder {
     /** 运行结果页顶部的一句话说明，直接来自规则对象，避免 UI 手抄参数。 */
     fun describe(rules: StrategyRules): String {
         val parts = mutableListOf<String>()
-        if (rules.pick.enabled) {
-            parts += if (rules.pick.lookback > 0) {
-                "选股 ${rules.pick.lookback}日新高+${trim(rules.pick.breakoutPct)}%"
-            } else {
-                "选股 ${rules.pick.period}日突破${trim(rules.pick.breakoutPct)}%"
-            }
-            if (rules.pick.volumeMultiple > 0) parts += "量能≥${trim(rules.pick.volumeMultiple)}倍"
-            if (rules.pick.closePosMin > 0) parts += "收盘分位≥${trim(rules.pick.closePosMin)}"
-        }
+        pickText(rules.pick)?.let(parts::addAll)
         filterText(rules.filter)?.let(parts::add)
         if (rules.buy.enabled) {
             parts += when (rules.buy.mode) {
@@ -53,10 +45,41 @@ object StrategyRulesBuilder {
         }
         if (rules.sell.enabled) {
             parts += "止损${trim(rules.sell.stopLossPct)}%/止盈${trim(rules.sell.takeProfitPct)}%"
+            if (rules.sell.holdingDays > 0) parts += "持有≤${rules.sell.holdingDays}日"
             if (rules.sell.breakMaDays > 0) parts += "破${rules.sell.breakMaDays}日线离场"
         }
         parts += "权重 ${weightText(rules.score)}"
         return parts.joinToString(" · ")
+    }
+
+    /** 选股那一段：突破口径 + 量能区间 + 涨幅区间 + 收盘分位 + 距 MA20 窗口。 */
+    private fun pickText(pick: PickRules): List<String>? {
+        if (!pick.enabled) return null
+        val parts = mutableListOf<String>()
+        parts += if (pick.lookback > 0) {
+            "选股 ${pick.lookback}日新高+${trim(pick.breakoutPct)}%"
+        } else {
+            "选股 ${pick.period}日突破${trim(pick.breakoutPct)}%"
+        }
+        if (pick.volumeMultiple > 0) {
+            parts += if (pick.volumeMaxMultiple > 0) {
+                "量能${trim(pick.volumeMultiple)}~${trim(pick.volumeMaxMultiple)}倍"
+            } else {
+                "量能≥${trim(pick.volumeMultiple)}倍"
+            }
+        }
+        if (pick.changeMinPct != null || pick.changeMaxPct != null) {
+            val lo = pick.changeMinPct?.let(::trim) ?: "0"
+            val hi = pick.changeMaxPct?.let(::trim) ?: "涨停"
+            parts += "涨幅${lo}~${hi}%"
+        }
+        if (pick.closePosMin > 0) parts += "收盘分位≥${trim(pick.closePosMin)}"
+        if (pick.ma20DistMinPct != null || pick.ma20DistMaxPct != null) {
+            val min = pick.ma20DistMinPct?.let(::trim) ?: "-∞"
+            val max = pick.ma20DistMaxPct?.let(::trim) ?: "+∞"
+            parts += "距MA20 ${min}~${max}%"
+        }
+        return parts
     }
 
     /** 条件筛选摘要：只列真正启用的条件，让用户一眼看出"是哪几条把票筛掉的"。 */

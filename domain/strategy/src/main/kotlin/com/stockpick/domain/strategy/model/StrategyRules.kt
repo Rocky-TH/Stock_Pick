@@ -15,12 +15,18 @@ data class PickRules(
     val lookback: Int = 0,
     /** >0 时要求当日量能 ≥ 该倍数 × 20 日均量。 */
     val volumeMultiple: Double = 0.0,
+    /** >0 时要求当日量能 ≤ 该倍数 × 20 日均量：量能放到 6 倍以上多是出货，不追。 */
+    val volumeMaxMultiple: Double = 0.0,
     /** 当日涨幅下限（%），null 表示不限。 */
     val changeMinPct: Double? = null,
     /** 当日涨幅上限（%），用于避开涨停追高。 */
     val changeMaxPct: Double? = null,
     /** >0 时要求收盘位于当日振幅的该分位以上（0.7 = 收盘在上 30%）。 */
     val closePosMin: Double = 0.0,
+    /** 收盘距 20 日线的最低幅度（%），null 表示不限：太低是没启动，太高是已经追高。 */
+    val ma20DistMinPct: Double? = null,
+    /** 收盘距 20 日线的最高幅度（%），null 表示不限。 */
+    val ma20DistMaxPct: Double? = null,
 )
 
 /** 打分权重：四因子之外可再加「突破强度」与「量能爆发」两维，权重为 0 时不参与。 */

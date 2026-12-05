@@ -27,6 +27,11 @@ private const val TENCENT_STAR_SAMPLE = """
 ],"qt":{"sh688820":["1","盛合晶微","688820"]}}}}
 """
 
+private const val SINA_SAMPLE = """
+[{"day":"2026-11-24","open":"1425.000","high":"1463.260","low":"1420.000","close":"1460.000","volume":"4292400"},
+{"day":"2026-11-25","open":"1458.000","high":"1480.000","low":"1447.000","close":"1474.840","volume":"4667400"}]
+"""
+
 class KlineParserTest {
     @Test
     fun `解析东财日线与名称`() {
@@ -66,6 +71,27 @@ class KlineParserTest {
         assertEquals(448202L, last.volume)
         // 成交额按 收盘 × 手 × 100 估：150.20 × 448202 × 100 ≈ 67.3 亿
         assertEquals(150.20 * 448202.0 * 100, last.amount, 1.0)
+    }
+
+    @Test
+    fun `解析新浪日线 成交量按股折算成手`() {
+        val result = KlineParser.parse("600519.SH", SINA_SAMPLE, SinaKlineSource::parseSina)
+        assertTrue(result is Outcome.Success)
+        val series = (result as Outcome.Success).data
+        assertEquals(2, series.bars.size)
+        val last = series.bars.last()
+        assertEquals(LocalDate.of(2026, 11, 25), last.date)
+        assertEquals(1474.84, last.close)
+        assertEquals(1480.0, last.high)
+        // 新浪按「股」报量：4667400 股 = 46674 手
+        assertEquals(46674L, last.volume)
+        // 没有成交额，按 收盘 × 手 × 100 估：1474.84 × 46674 × 100
+        assertEquals(1474.84 * 46674.0 * 100, last.amount, 1.0)
+    }
+
+    @Test
+    fun `新浪坏报文返回失败`() {
+        assertTrue(KlineParser.parse("600519.SH", "<html/>", SinaKlineSource::parseSina) is Outcome.Failure)
     }
 
     @Test

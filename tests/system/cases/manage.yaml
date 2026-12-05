@@ -448,3 +448,21 @@
   last_result: 通过
   evidence: docs/preview-m11-pool-off.png、docs/preview-m11-sync-purge.png
 
+
+- id: STC-MGT-024
+  title: 出厂策略参数升级只替换没改过的旧预设
+  requirement: REQ-20261205-03
+  scenario: S-07、S-14
+  priority: P1
+  preconditions:
+    - 旧档里 短线快打 参数为 M10/M11 出厂值（+5.5%/-8%/3日/破5日线）或 M12-beta（+5.5%/-6%/20日/0）
+  steps:
+    - 覆盖安装新版本并进入 管理中心 → 策略
+    - 读 短线快打 与用户自建 MySell 的参数
+  expected:
+    - 短线快打升级为 止盈+5.5% 止损-6% 持仓天数=30 跌破均线=0
+    - 用户改过参数的策略（如 MySell stop=-6 take=10）原样保留
+  automated: true
+  last_run: 2026-12-05
+  last_result: 通过
+  evidence: docs/preview-m12-sell.png、tests/system/reports/STR-20261205-03-M12.md 第 5.3 节

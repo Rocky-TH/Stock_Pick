@@ -11,6 +11,7 @@ import com.stockpick.data.market.store.JsonSourceHealthStore
 import com.stockpick.data.market.kline.CachingKlineSource
 import com.stockpick.data.market.kline.EastmoneyKlineSource
 import com.stockpick.data.market.kline.KlineCache
+import com.stockpick.data.market.kline.SinaKlineSource
 import com.stockpick.data.market.kline.TencentKlineSource
 import com.stockpick.app.storage.StockDatabase
 import com.stockpick.data.market.profile.DbProfileSource
@@ -104,7 +105,12 @@ object MarketModule {
             context.assets.open(SEED_ASSET).use { SeedUniverse.parse(it.reader().readText()) }
         }.getOrDefault(emptyList())
 
-    /** 历史日线 + 交易数据缓存：腾讯优先、东财兜底，按代码落盘，全池也能留在盘上。 */
+    /**
+     * 历史日线 + 交易数据缓存：腾讯优先、新浪次之、东财兜底，按代码落盘。
+     *
+     * 源链是「谁能出数就用谁」：腾讯偶尔被 WAF 拦、东财在部分网络直接断连，
+     * 多挂一环新浪后，任一环可用就能把日线补上。
+     */
     @Provides
     @Singleton
     fun klineSource(
@@ -112,8 +118,11 @@ object MarketModule {
     ): KlineSource {
         val transport = OkHttpQuoteTransport.createForHistory()
         return CachingKlineSource(
-            primary = TencentKlineSource(transport),
-            fallback = EastmoneyKlineSource(transport),
+            sources = listOf(
+                TencentKlineSource(transport),
+                SinaKlineSource(transport),
+                EastmoneyKlineSource(transport),
+            ),
             cache = KlineCache(File(File(context.filesDir, "market"), CachingKlineSource.CACHE_DIR)),
         )
     }

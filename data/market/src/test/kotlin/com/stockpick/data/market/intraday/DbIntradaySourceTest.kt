@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions") // 分时读写的各种边角（TTL/关池/失败回退）各一条，拆类反而更难找
+
 package com.stockpick.data.market.intraday
 
 import com.stockpick.core.common.AppError
@@ -81,7 +83,7 @@ class DbIntradaySourceTest {
     fun `收盘后库里有当天数据就不联网`() = runTest {
         val store = FakeStore(series("2026-12-04", fetchedAt = afterClose - 3_600_000))
         val remote = FakeRemote(Outcome.Success(series("2026-12-04", 0L, price = 1600.0)))
-        val source = DbIntradaySource(store, remote) { afterClose }
+        val source = DbIntradaySource(store, remote, clock = { afterClose })
 
         val result = source.series("600519.SH") as Outcome.Success
 
@@ -95,13 +97,13 @@ class DbIntradaySourceTest {
         val fresh = series("2026-12-04", fetchedAt = inSession - 30_000)
         val freshStore = FakeStore(fresh)
         val freshRemote = FakeRemote(Outcome.Success(fresh))
-        DbIntradaySource(freshStore, freshRemote) { inSession }.series("600519.SH")
+        DbIntradaySource(freshStore, freshRemote, clock = { inSession }).series("600519.SH")
         assertEquals(0, freshRemote.calls)
 
         val stale = series("2026-12-04", fetchedAt = inSession - 120_000)
         val staleStore = FakeStore(stale)
         val staleRemote = FakeRemote(Outcome.Success(series("2026-12-04", 0L, price = 1520.0)))
-        val result = DbIntradaySource(staleStore, staleRemote) { inSession }.series("600519.SH")
+        val result = DbIntradaySource(staleStore, staleRemote, clock = { inSession }).series("600519.SH")
 
         assertEquals(1, staleRemote.calls)
         assertEquals(1, staleStore.writes)
@@ -113,7 +115,7 @@ class DbIntradaySourceTest {
     fun `库里是上一交易日的数据 盘中要重抓`() = runTest {
         val store = FakeStore(series("2026-12-03", fetchedAt = inSession - 10_000))
         val remote = FakeRemote(Outcome.Success(series("2026-12-04", 0L, price = 1510.0)))
-        val result = DbIntradaySource(store, remote) { inSession }.series("600519.SH")
+        val result = DbIntradaySource(store, remote, clock = { inSession }).series("600519.SH")
 
         assertEquals(1, remote.calls)
         assertEquals("2026-12-04", (result as Outcome.Success).data.tradeDate)
@@ -123,7 +125,7 @@ class DbIntradaySourceTest {
     fun `抓取失败退回库里的旧序列`() = runTest {
         val store = FakeStore(series("2026-12-03", fetchedAt = inSession - 10_000))
         val remote = FakeRemote(Outcome.Failure(AppError.Network("io: reset")))
-        val result = DbIntradaySource(store, remote) { inSession }.series("600519.SH")
+        val result = DbIntradaySource(store, remote, clock = { inSession }).series("600519.SH")
 
         assertTrue(result is Outcome.Success)
         assertTrue((result as Outcome.Success).data.fromCache)
@@ -135,7 +137,7 @@ class DbIntradaySourceTest {
         val store = FakeStore()
         val remote = FakeRemote(Outcome.Failure(AppError.Network("io: reset")))
 
-        val result = DbIntradaySource(store, remote) { inSession }.series("600519.SH")
+        val result = DbIntradaySource(store, remote, clock = { inSession }).series("600519.SH")
 
         assertTrue(result is Outcome.Failure)
     }
@@ -145,7 +147,7 @@ class DbIntradaySourceTest {
         val store = FakeStore(series("2026-12-04", fetchedAt = afterClose - 1000))
         val remote = FakeRemote(Outcome.Success(series("2026-12-04", 0L, price = 1550.0)))
 
-        val result = DbIntradaySource(store, remote) { afterClose }.series("600519.SH", force = true)
+        val result = DbIntradaySource(store, remote, clock = { afterClose }).series("600519.SH", force = true)
 
         assertEquals(1, remote.calls)
         assertEquals(1550.0, (result as Outcome.Success).data.lastPrice)
@@ -153,10 +155,48 @@ class DbIntradaySourceTest {
     }
 
     @Test
+    fun `关掉保留本地数据的票 抓到的分时不入库`() = runTest {
+        val store = FakeStore()
+        val remote = FakeRemote(Outcome.Success(series("2026-12-04", 0L)))
+
+        val result = DbIntradaySource(store, remote, clock = { afterClose }, keep = { false })
+            .series("600519.SH")
+
+        assertTrue(result is Outcome.Success)
+        assertEquals(1, remote.calls)
+        assertEquals(0, store.writes)
+        assertEquals(null, store.prunedBefore)
+    }
+
+    @Test
+    fun `关掉保留本地数据的票 也不读库里的旧分时`() = runTest {
+        val store = FakeStore(series("2026-12-04", fetchedAt = afterClose - 1000))
+        val remote = FakeRemote(Outcome.Success(series("2026-12-04", 0L, price = 1550.0)))
+
+        val result = DbIntradaySource(store, remote, clock = { afterClose }, keep = { false })
+            .series("600519.SH")
+
+        assertEquals(1, remote.calls)
+        assertEquals(1550.0, (result as Outcome.Success).data.lastPrice)
+        assertTrue(!result.data.fromCache)
+    }
+
+    @Test
+    fun `关掉保留本地数据的票 网络失败时不回退旧库`() = runTest {
+        val store = FakeStore(series("2026-12-04", fetchedAt = afterClose - 1000))
+        val remote = FakeRemote(Outcome.Failure(AppError.Network("io: reset")))
+
+        val result = DbIntradaySource(store, remote, clock = { afterClose }, keep = { false })
+            .series("600519.SH")
+
+        assertTrue(result is Outcome.Failure)
+    }
+
+    @Test
     fun `purge 按代码清空库里的分时且不发请求`() = runTest {
         val store = FakeStore(series("2026-12-04", fetchedAt = afterClose - 1000))
         val remote = FakeRemote(Outcome.Success(series("2026-12-04", 0L, price = 1550.0)))
-        val source = DbIntradaySource(store, remote) { afterClose }
+        val source = DbIntradaySource(store, remote, clock = { afterClose })
 
         source.purge(listOf("600519.SH", "000001.SZ"))
 

@@ -103,29 +103,53 @@ class TencentKlineSource(private val transport: QuoteTransport) : KlineSource {
     }
 }
 
-/** 缓存 + 双源降级：首选腾讯，失败自动换东财；两边都失败才读旧缓存。 */
+/**
+ * 缓存 + 多源降级：按 [sources] 顺序逐个尝试（默认腾讯 → 新浪 → 东财），
+ * 任何一环成功即落盘；全链都失败才退回盘上旧数据。
+ *
+ * 东财在部分网络下会被限流/直接断连，腾讯偶发被 WAF 拦，
+ * 所以链上多挂一个新浪：只要有一家通就能出数。
+ */
 class CachingKlineSource(
-    private val primary: KlineSource,
-    private val fallback: KlineSource,
+    private val sources: List<KlineSource>,
     private val cache: KlineCache,
     private val clock: () -> Long = System::currentTimeMillis,
     private val ttlMs: Long = TTL_MS,
 ) : KlineSource {
+    /** 本次运行各源成功/失败次数，缓存页用来显示「这条链现在通不通」。 */
+    private val hits = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val misses = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
     override suspend fun daily(code: String, limit: Int, refresh: Boolean): Outcome<KlineSeries> {
         if (!refresh) cache.load(code, clock(), ttlMs)?.let { return Outcome.Success(it) }
-        val primaryResult = runCatching { primary.daily(code, limit, refresh) }.getOrNull()
-        if (primaryResult is Outcome.Success) {
-            cache.save(primaryResult.data, clock())
-            return primaryResult
-        }
-        val fallbackResult = runCatching { fallback.daily(code, limit, refresh) }.getOrNull()
-        if (fallbackResult is Outcome.Success) {
-            cache.save(fallbackResult.data, clock())
-            return fallbackResult
+        var lastResult: Outcome<KlineSeries>? = null
+        for (source in sources) {
+            val name = source.javaClass.simpleName
+            val result = runCatching { source.daily(code, limit, refresh) }.getOrNull()
+            if (result is Outcome.Success) {
+                hits.merge(name, 1, Int::plus)
+                cache.save(result.data, clock())
+                return result
+            }
+            misses.merge(name, 1, Int::plus)
+            if (result != null) lastResult = result
         }
         cache.loadAny(code)?.let { return Outcome.Success(it) }
-        return primaryResult ?: fallbackResult
-            ?: Outcome.Failure(AppError.DataUnavailable(code, "kline: all sources failed"))
+        return lastResult ?: Outcome.Failure(
+            AppError.DataUnavailable(code, "kline: all sources failed (${sourceNames()})"),
+        )
+    }
+
+    /** 当前源链的可读顺序，如「腾讯 → 新浪 → 东财」。 */
+    fun sourceNames(): String = sources.joinToString(" → ") { source ->
+        SOURCE_LABELS[source.javaClass.simpleName] ?: source.javaClass.simpleName
+    }
+
+    /** 某个源最近一次运行的成功/失败次数；没跑过返回 null。 */
+    fun sourceHits(name: String): Pair<Int, Int>? {
+        val key = SOURCE_LABELS.entries.firstOrNull { it.value == name }?.key ?: name
+        val ok = hits[key] ?: misses[key] ?: return null
+        return ok to (misses[key] ?: 0)
     }
 
     override suspend fun flush() = cache.flush()
@@ -141,5 +165,12 @@ class CachingKlineSource(
         /** 缓存目录：`files/market/bars/`，一只票一个文件。 */
         const val CACHE_DIR = "bars"
         const val TTL_MS = 6 * 60 * 60 * 1000L
+
+        /** 源类名 → 展示名。 */
+        private val SOURCE_LABELS = mapOf(
+            "TencentKlineSource" to "腾讯",
+            "SinaKlineSource" to "新浪",
+            "EastmoneyKlineSource" to "东财",
+        )
     }
 }

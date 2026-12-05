@@ -5,16 +5,21 @@ import com.stockpick.domain.strategy.model.KlineSeries
 import com.stockpick.domain.strategy.model.StrategyRules
 import java.time.LocalDate
 
-/** 回测参数：窗口、成本、追高上限、每日限仓。 */
+/** 回测参数：窗口、成本、止损语义、每日限仓。 */
 data class BacktestConfig(
     val start: LocalDate,
     val end: LocalDate,
     /** 双边成本（佣金 + 印花税 + 滑点），默认 0.25%。 */
     val costRate: Double = 0.0025,
-    /** 次日开盘高于信号日收盘该百分比则放弃（追不进）。 */
-    val maxGapPct: Double = 5.0,
     /** 每日最多开仓几只，0 表示不限。按打分从高到低取。 */
     val maxPerDay: Int = 0,
+    /**
+     * 止损按收盘价判定（App 的卖出信号就是看收盘）。
+     *
+     * true：收盘跌破止损价才走，按收盘价成交——盘中插针不会被扫出去；
+     * false：盘中最低价触及即走，按止损价成交——更保守，回撤更小但更容易被洗。
+     */
+    val stopOnClose: Boolean = true,
 )
 
 /** 出场原因。 */
@@ -151,7 +156,8 @@ object BacktestEngine {
         val entryBar = bars[candidate.index + 1]
         val entry = entryBar.open
         if (entry <= 0.0) return null
-        if (entry >= signalBar.close * (1.0 + config.maxGapPct / PERCENT)) return null
+        // 追高上限走买入规则，保证「回测里能不能买」和 App 里「买点提示」是同一个数
+        if (entry >= signalBar.close * (1.0 + rules.buy.maxGapPct / PERCENT)) return null
         if (entry >= signalBar.close * (1.0 + limitOf(candidate.symbol) * LIMIT_NEAR)) return null
 
         val sell = rules.sell
@@ -162,8 +168,12 @@ object BacktestEngine {
             val index = candidate.index + 1 + offset
             if (index >= bars.size) break
             val bar = bars[index]
-            if (bar.low <= stopPrice) {
-                return trade(candidate, entryBar, entry, stopPrice, offset, ExitReason.STOP_LOSS, config)
+            val stopHit = if (config.stopOnClose) bar.close <= stopPrice else bar.low <= stopPrice
+            if (stopHit) {
+                val exit = if (config.stopOnClose) bar.close else stopPrice
+                if (exit > 0.0) {
+                    return trade(candidate, entryBar, entry, exit, offset, ExitReason.STOP_LOSS, config)
+                }
             }
             if (bar.high >= takePrice) {
                 return trade(candidate, entryBar, entry, takePrice, offset, ExitReason.TAKE_PROFIT, config)
