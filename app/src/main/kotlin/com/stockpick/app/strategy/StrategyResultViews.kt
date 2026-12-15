@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stockpick.core.designsystem.StockColors
@@ -29,7 +30,7 @@ private const val ROW_HEIGHT = 58
 private const val HEADER_FONT = 11
 private const val PRICE_FONT = 14
 private const val SIGNAL_FONT = 10
-private const val SIGNAL_LINES = 2
+private const val HINT_FONT = 9
 private const val PERCENT = 100.0
 private const val SCORE_STRONG = 80.0
 private const val SCORE_MID = 60.0
@@ -165,13 +166,24 @@ private fun RowScope.CellText(text: String, color: Color, style: CellStyle) {
 
 @Composable
 private fun RowScope.SignalText(result: StrategyResult) {
-    Text(
-        text = result.signals.joinToString("·") { it.label }.ifBlank { if (result.passed) "入选" else "—" },
-        color = if (result.signals.isEmpty()) StockColors.SubText else StockColors.Accent,
-        fontSize = SIGNAL_STYLE.fontSize.sp,
-        maxLines = SIGNAL_LINES,
-        modifier = Modifier.weight(SIGNAL_STYLE.weight),
-    )
+    Column(modifier = Modifier.weight(SIGNAL_STYLE.weight)) {
+        Text(
+            text = result.signals.joinToString("·") { it.label }.ifBlank { if (result.passed) "入选" else "—" },
+            color = if (result.signals.isEmpty()) StockColors.SubText else StockColors.Accent,
+            fontSize = SIGNAL_STYLE.fontSize.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (result.hints.isNotEmpty()) {
+            Text(
+                text = "策略 ${result.hints.size} 条 · 命中 ${result.hints.count { it.hit }} 条",
+                color = StockColors.SubText,
+                fontSize = HINT_FONT.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
 }
 
 /** 高分红字、中等深色、偏弱灰字，扫一眼就能分出梯队。 */

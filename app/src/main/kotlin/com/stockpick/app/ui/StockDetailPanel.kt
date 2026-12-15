@@ -41,6 +41,7 @@ import com.stockpick.domain.market.model.NorthboundHolding
 import com.stockpick.domain.market.model.StockProfile
 import com.stockpick.domain.strategy.model.DailyBar
 import com.stockpick.domain.strategy.model.SignalTag
+import com.stockpick.domain.strategy.model.StrategyHint
 import com.stockpick.domain.strategy.model.StrategyMetrics
 import java.util.Locale
 
@@ -59,6 +60,8 @@ internal data class StockDetailData(
     val pnlPct: Double? = null,
     /** 条件筛选的淘汰理由；空表示没被条件筛掉。 */
     val filterNote: String? = null,
+    /** 按生效策略逐条判定的提示；空表示本次运行没有逐条信息（如行情页打开）。 */
+    val hints: List<StrategyHint> = emptyList(),
     /** 以下三项由 [extrasLoader] 异步补齐，传 null 表示这块不展示。 */
     val profile: StockProfile? = null,
     val intraday: IntradaySeries? = null,
@@ -132,6 +135,7 @@ internal fun StockDetailDialog(
                 HorizontalDivider(color = StockColors.Divider, thickness = DIVIDER.dp)
                 InfoGrid(view)
                 SignalLine(view)
+                HintSection(view)
             }
         }
     }

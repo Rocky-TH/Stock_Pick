@@ -21,8 +21,9 @@ import androidx.compose.ui.unit.sp
 import com.stockpick.domain.manage.model.ManageSnapshot
 import com.stockpick.domain.manage.model.StrategyCategory
 import com.stockpick.domain.manage.model.StrategyItem
+import com.stockpick.domain.manage.model.StrategyParamSchema
 
-/** 策略管理：按四类分组，内置可停用不可删，新建/编辑改参数键值。 */
+/** 策略管理：按五类分组，内置可停用不可删，新建/编辑时每个参数一个输入框。 */
 @Suppress("LongMethod") // 同类组合清单：四类分组 + 两个弹窗入口
 @Composable
 fun StrategyTab(ctx: ManagerContext, snapshot: ManageSnapshot) {
@@ -59,7 +60,8 @@ fun StrategyTab(ctx: ManagerContext, snapshot: ManageSnapshot) {
     adding?.let { category ->
         StrategyDialog(
             title = "新增${category.label}",
-            draft = StrategyDraft("", emptyMap()),
+            category = category,
+            draft = StrategyDraft("", StrategyParamSchema.defaults(category)),
             onConfirm = { draft ->
                 adding = null
                 ctx.run(scope) { ctx.repository.createStrategy(category, draft.name, draft.params) }
@@ -71,6 +73,7 @@ fun StrategyTab(ctx: ManagerContext, snapshot: ManageSnapshot) {
     editing?.let { item ->
         StrategyDialog(
             title = "编辑${item.category.label}",
+            category = item.category,
             draft = StrategyDraft(item.name, item.params),
             onConfirm = { draft ->
                 editing = null
@@ -127,14 +130,13 @@ private fun StrategyRowRow(item: StrategyItem, actions: StrategyActions) {
 }
 
 /**
- * 编辑弹窗里的键提示。
+ * 弹窗底部的补充说明。
  *
- * 条件筛选的键最多、最容易记错，直接列出来；其他类别参数少，弹窗保持干净。
+ * 键名已经作为每个输入框的标签列出来了，所以这里不再重复列表，只留输入框表达不了的口径：
+ * 空值等价于关闭该条件、筛选数据取自哪里、缺失怎么算。
  */
 private fun StrategyCategory.hint(): String? = if (this == StrategyCategory.FILTER) {
-    "可用键：成交额下限(亿) / 成交额上限(亿) / 涨幅下限 / 涨幅上限 / 量比下限 / 回撤上限 / " +
-        "换手率下限 / 换手率上限 / PE下限 / PE上限 / PB下限 / PB上限 / 均线多头(是|否)。" +
-        "0 或不填 = 该条件不启用；换手率/PE/PB 取自本地行情档案，缺失按不通过处理。"
+    "留空 = 该条件不启用。换手率 / PE / PB 取自本地行情档案，档案缺这几个字段时按不通过处理。"
 } else {
     null
 }

@@ -6,10 +6,10 @@ A 股选股 Android App：接入行情平台获取准实时数据，用可配置
 
 ## 当前状态
 
-- 阶段：**M13 收益归因、亏单过滤与 1~4 日短线已完成**（赢亏对比找出「连涨天数」与「开盘折价」两个差异；选股加连涨≤4 日、买入加低开≥1% 才买，出厂口径 51 笔里 82.4% 的操作收益 ≥5%、平均每笔 +2.93%；另出「1~4日短线」模板，78.4% 的交易为正）
+- 阶段：**M14 策略参数输入框化与并行提示已完成**（策略参数从「键=值」文本框改为每个参数一个输入框，40 个字段带单位与说明，历史别名 `turnover`/`peMax`/`stop` 等打开即落到规范字段、保存即归一；每支股票按**每一条启用策略**并行提示，选股给差在哪、打分给分维得分与门槛差、卖出给三条实际价位）
 - 代码：`gradle :app:assembleDebug test detekt` 在 JDK 17 + Android SDK 35 环境实跑通过，产物 `app/build/outputs/apk/debug/app-debug.apk`
-- 测试：250 条单元测试全绿（33 个测试类）；系统用例 63 条（有效 62 条、废弃 1 条）全部通过，报告见 `tests/system/reports/STR-20261206-01-M13.md`
-- 文档：场景功能描述 v2.5、开发规范、8 份功能块详细设计、M1/M2/M3A/M3B/M4/M5/M6/M7/M8/M9/M10/M11/M12/M13 设计文档均已完成
+- 测试：273 条单元测试全绿（36 个测试类）；系统用例 65 条（有效 64 条、废弃 1 条）全部通过，报告见 `tests/system/reports/STR-20261216-01-M14.md`
+- 文档：场景功能描述 v2.5、开发规范、8 份功能块详细设计、M1/M2/M3A/M3B/M4/M5/M6/M7/M8/M9/M10/M11/M12/M13/M14 设计文档均已完成
 
 ## 构建前置条件
 
@@ -307,6 +307,22 @@ gradle :domain:strategy:backtest -PbacktestArgs="--grid --start 2026-11-02 --end
 
 ![运行摘要：连涨≤4日 … 低开≥1%才买 … 止损6%/止盈5.5% 持有≤30](docs/preview-m13-run.png)
 
+## 参数输入框与按策略并行提示速览（M14）
+
+- **每个参数一个输入框**：原来是一个多行 `键=值` 文本框，现在按类别铺成 40 个字段（选股 12、筛选 13、打分 6、买入 5、卖出 4），左列是「键(单位) + 灰字说明」，右侧单行输入框；留空即不启用该条件，不会凭空写入空值。
+- **历史别名自动归位**：真实档里 `turnover=5 / peMax=20 / pbMax=3`、自建策略的 `stop=-6 / take=10` 这些自由文本时代的键，打开弹窗即落到「换手率下限 / PE上限 / PB上限 / 止损 / 止盈」，保存后键名统一归一、值不变、判定结果不变——不会出现「同一个参数两个框」。
+- **按策略并行提示**：引擎合并规则时每类只取第一条启用策略，所以以前只能看到合并后的一条结论。现在每条启用策略单独判一遍——选股说「量能 0.9 倍 < 3.0 倍」，打分说「动量6.8/位置12.0/突破0.0/爆发0.0 · 差 41.1 分到 60」，卖出说「成本 1700.00 · 止损 1598.00 · 止盈 1793.50 · 现价 1525.00(-10.3%)」。
+- **两条卖出策略的差异终于看得见**：茅台上「短线快打」和自建「MySell」都触发止损，但止盈线分别是 1793.50 与 1870.00。
+- **提示不参与判定**：只读同一份指标与规则，不改合并结论、评分与入选数；停用的策略不出现。
+
+![策略参数编辑：每个参数一个输入框，带单位与说明](docs/preview-m14-params.png)
+
+![条件筛选弹窗：换手率下限=5 来自别名 turnover，保存后键名归一](docs/preview-m14-filter.png)
+
+![选股结果：第二行显示「策略 6 条 · 命中 2 条」](docs/preview-m14-run.png)
+
+![详情页底部：6 条生效策略逐条结论与理由](docs/preview-m14-hints.png)
+
 ## 文档
 
 | 文档 | 路径 |
@@ -337,9 +353,10 @@ gradle :domain:strategy:backtest -PbacktestArgs="--grid --start 2026-11-02 --end
 | M11 设计 | `docs/design/DS-20261205-02-M11筛选维度池开关与北向每日刷新.md` |
 | M12 设计 | `docs/design/DS-20261205-03-M12分时落库随池多源兜底与策略扩窗再寻优.md` |
 | M13 设计 | `docs/design/DS-20261206-01-M13收益归因与短线过滤寻优.md` |
+| M14 设计 | `docs/design/DS-20261216-01-M14策略参数输入框与并行提示.md` |
 | 界面截图 | `docs/preview-home-quote.png`（自选行情）<br>`docs/preview-quote-detail.png`（行情 K 线详情）<br>`docs/preview-pick-list.png`（选股结果）<br>`docs/preview-pick-detail.png`（个股详情）<br>`docs/preview-pick-only.png`（只看入选）<br>`docs/preview-market-debug.png`（行情自检）<br>`docs/preview-manage-source.png`（数据源页）<br>`docs/preview-manage-pool.png`（股票池）<br>`docs/preview-manage-strategy.png`（策略）<br>`docs/preview-market-custom.png`（自定义源接管报价）<br>`docs/preview-manage-source-json.png`（JSON 协议源）<br>`docs/preview-manage-cookie.png`（雪球凭证）<br>`docs/preview-manage-confirm.png`（删除确认） |
 | 系统测试用例库 | `tests/system/cases/INDEX.md` |
-| 系统测试报告 | `tests/system/reports/STR-20261206-01-M13.md`（M13）<br>`tests/system/reports/STR-20261205-03-M12.md`（M12）<br>`tests/system/reports/STR-20261205-02-M11.md`（M11）<br>`tests/system/reports/STR-20261205-01-M10.md`（M10）<br>`tests/system/reports/STR-20261203-01-M9.md`（M9）<br>`tests/system/reports/STR-20261202-02-M8.md`（M8）<br>`tests/system/reports/STR-20261202-01-M7.md`（M7）<br>`tests/system/reports/STR-20261201-01-M6.md`（M6）<br>`tests/system/reports/STR-20261130-01-M5.md`（M5）<br>`tests/system/reports/STR-20261129-01-M4.md`（M4）<br>`tests/system/reports/STR-20261127-02-M3B.md`（M3B）<br>`tests/system/reports/STR-20261127-01-M3A.md`（M3A）<br>`tests/system/reports/STR-20261125-01-M2R.md`（M2 修订）<br>`tests/system/reports/STR-20261123-01-M2.md`（M2）<br>`tests/system/reports/STR-20261121-01-M1.md`（M1） |
+| 系统测试报告 | `tests/system/reports/STR-20261216-01-M14.md`（M14）<br>`tests/system/reports/STR-20261206-01-M13.md`（M13）<br>`tests/system/reports/STR-20261205-03-M12.md`（M12）<br>`tests/system/reports/STR-20261205-02-M11.md`（M11）<br>`tests/system/reports/STR-20261205-01-M10.md`（M10）<br>`tests/system/reports/STR-20261203-01-M9.md`（M9）<br>`tests/system/reports/STR-20261202-02-M8.md`（M8）<br>`tests/system/reports/STR-20261202-01-M7.md`（M7）<br>`tests/system/reports/STR-20261201-01-M6.md`（M6）<br>`tests/system/reports/STR-20261130-01-M5.md`（M5）<br>`tests/system/reports/STR-20261129-01-M4.md`（M4）<br>`tests/system/reports/STR-20261127-02-M3B.md`（M3B）<br>`tests/system/reports/STR-20261127-01-M3A.md`（M3A）<br>`tests/system/reports/STR-20261125-01-M2R.md`（M2 修订）<br>`tests/system/reports/STR-20261123-01-M2.md`（M2）<br>`tests/system/reports/STR-20261121-01-M1.md`（M1） |
 
 ## 下一步
 

@@ -6,8 +6,10 @@ import com.stockpick.domain.manage.model.StrategyItem
 import com.stockpick.domain.strategy.model.BuyMode
 import com.stockpick.domain.strategy.model.BuyRules
 import com.stockpick.domain.strategy.model.FilterRules
+import com.stockpick.domain.strategy.model.HintKind
 import com.stockpick.domain.strategy.model.PickRules
 import com.stockpick.domain.strategy.model.RuleParams
+import com.stockpick.domain.strategy.model.RuleSpec
 import com.stockpick.domain.strategy.model.ScoreRules
 import com.stockpick.domain.strategy.model.SellRules
 import com.stockpick.domain.strategy.model.StrategyRules
@@ -134,6 +136,28 @@ object StrategyRulesBuilder {
     /** 供失败提示使用：策略一条都没启用时提醒用户先开策略。 */
     fun hasAnyEnabled(strategies: List<StrategyItem>): Boolean =
         strategies.any { it.enabled && it.category != StrategyCategory.SCORE }
+
+    /**
+     * 转成「逐条策略」清单，交给 HintEvaluator 并行提示。
+     *
+     * 与 [from] 的区别：这里保留每一条启用策略，而不是每类只挑第一条；
+     * 停用策略不进清单，页面上只提示真正生效的策略。
+     */
+    fun hintSpecs(strategies: List<StrategyItem>): List<RuleSpec> =
+        strategies.filter { it.enabled }.map { item ->
+            RuleSpec(
+                id = item.id,
+                name = item.name,
+                kind = when (item.category) {
+                    StrategyCategory.PICK -> HintKind.PICK
+                    StrategyCategory.FILTER -> HintKind.FILTER
+                    StrategyCategory.SCORE -> HintKind.SCORE
+                    StrategyCategory.BUY -> HintKind.BUY
+                    StrategyCategory.SELL -> HintKind.SELL
+                },
+                params = item.params,
+            )
+        }
 }
 
 /** 运行结果：一次批量分析的完整记录。 */

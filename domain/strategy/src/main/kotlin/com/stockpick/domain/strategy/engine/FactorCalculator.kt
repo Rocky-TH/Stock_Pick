@@ -63,18 +63,27 @@ object FactorCalculator {
     }
 
     /** 加权得分，0..100；权重合计为 0 时返回 0。 */
-    fun score(metrics: StrategyMetrics, rules: ScoreRules): Double {
+    fun score(metrics: StrategyMetrics, rules: ScoreRules): Double =
+        breakdown(metrics, rules).sumOf { it.second }
+
+    /**
+     * 各维度实得分数（已乘权重、已归一），合计即 [score]。
+     *
+     * 用于「这条打分策略为什么给这么多分」——只看总分会误判是权重配错还是某一维拖后腿。
+     * 权重为 0 的维度不出现在结果里。
+     */
+    fun breakdown(metrics: StrategyMetrics, rules: ScoreRules): List<Pair<String, Double>> {
         val weights = listOf(
-            rules.trendWeight to trendScore(metrics.trend),
-            rules.momentumWeight to momentumScore(metrics.momentum5),
-            rules.volumeWeight to volumeScore(metrics.volRatio),
-            rules.positionWeight to positionScore(metrics.position),
-            rules.breakoutWeight to breakoutScore(metrics),
-            rules.surgeWeight to surgeScore(metrics.volRatio),
-        )
-        val totalWeight = weights.sumOf { it.first }
-        if (totalWeight <= 0.0) return 0.0
-        return weights.sumOf { it.first * it.second } / totalWeight
+            Triple("趋势", rules.trendWeight, trendScore(metrics.trend)),
+            Triple("动量", rules.momentumWeight, momentumScore(metrics.momentum5)),
+            Triple("量能", rules.volumeWeight, volumeScore(metrics.volRatio)),
+            Triple("位置", rules.positionWeight, positionScore(metrics.position)),
+            Triple("突破", rules.breakoutWeight, breakoutScore(metrics)),
+            Triple("爆发", rules.surgeWeight, surgeScore(metrics.volRatio)),
+        ).filter { it.second > 0.0 }
+        val totalWeight = weights.sumOf { it.second }
+        if (totalWeight <= 0.0) return emptyList()
+        return weights.map { (label, weight, sub) -> label to weight * sub / totalWeight }
     }
 
     /** 突破强度：收盘相对前高的超出幅度，未突破记 0。 */

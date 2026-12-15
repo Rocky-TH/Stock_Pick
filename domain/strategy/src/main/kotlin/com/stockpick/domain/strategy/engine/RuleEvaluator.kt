@@ -7,13 +7,18 @@ import com.stockpick.domain.strategy.model.PickRules
 import com.stockpick.domain.strategy.model.SellRules
 import com.stockpick.domain.strategy.model.SignalTag
 import com.stockpick.domain.strategy.model.StrategyMetrics
+import java.util.Locale
 
 /**
  * 三条规则的判定，全部基于"最后一根日线"，不预测、不引入未来数据。
  *
  * 「放量突破」新增的三条过滤（量能倍数、当日涨幅区间、收盘分位）只在参数开启时生效，
  * 参数缺省时行为与 M5 的「均线突破」完全一致。
+ *
+ * 每个条件都有一对「是否通过 / 差在哪」的实现：选股用前者，逐条提示用后者，
+ * 两边共用同一套阈值，避免提示与入选结论互相矛盾。
  */
+@Suppress("TooManyFunctions") // 通过与否 + 未命中理由成对出现，拆类会把同一条件的两份实现分开
 object RuleEvaluator {
     private const val PERCENT = 100.0
     private const val MIN_SELL_BARS = 2
@@ -29,42 +34,81 @@ object RuleEvaluator {
         close: Double,
         changePct: Double,
         rules: PickRules,
-    ): Boolean {
-        if (!rules.enabled) return false
+    ): Boolean = pickFailure(bars, metrics, close, changePct, rules) == null
+
+    /**
+     * 与 [pickPassed] 同一套判定，但返回「第一条没满足的条件」而不是布尔值。
+     *
+     * 详情页要按生效策略逐条提示，只说「未命中」等于没说；这里把实际值和对标值一起给出来
+     * （如「量能 1.8 倍 < 3.0 倍」），用户能一眼判断是参数太严还是这只票确实不够。
+     * 全部满足返回 null。
+     */
+    @Suppress("LongParameterList", "CyclomaticComplexMethod") // 与 pickPassed 一一对应，拆开就失去同源保证
+    fun pickFailure(
+        bars: List<DailyBar>,
+        metrics: StrategyMetrics,
+        close: Double,
+        changePct: Double,
+        rules: PickRules,
+    ): String? {
+        if (!rules.enabled) return "策略未启用"
+        val volume = bars.last().volume.toDouble()
         if (rules.volumeMultiple > 0.0) {
-            val volume = bars.last().volume.toDouble()
-            if (metrics.avgVolume20 <= 0.0 || volume < metrics.avgVolume20 * rules.volumeMultiple) return false
+            if (metrics.avgVolume20 <= 0.0) return "20 日均量缺失，无法判断量能"
+            if (volume < metrics.avgVolume20 * rules.volumeMultiple) {
+                return "量能 ${ratio(volume, metrics.avgVolume20)} 倍 < ${one(rules.volumeMultiple)} 倍"
+            }
         }
-        if (rules.volumeMaxMultiple > 0.0) {
-            val volume = bars.last().volume.toDouble()
-            if (metrics.avgVolume20 > 0.0 && volume > metrics.avgVolume20 * rules.volumeMaxMultiple) return false
+        if (rules.volumeMaxMultiple > 0.0 && metrics.avgVolume20 > 0.0) {
+            if (volume > metrics.avgVolume20 * rules.volumeMaxMultiple) {
+                return "量能 ${ratio(volume, metrics.avgVolume20)} 倍 > ${one(rules.volumeMaxMultiple)} 倍"
+            }
         }
-        if (rules.changeMinPct != null && changePct < rules.changeMinPct) return false
-        if (rules.changeMaxPct != null && changePct > rules.changeMaxPct) return false
-        if (rules.closePosMin > 0.0 && metrics.closePos < rules.closePosMin) return false
-        if (!ma20DistPassed(metrics, close, rules)) return false
-        if (rules.maxUpStreak > 0 && upStreak(bars) > rules.maxUpStreak) return false
-        if (!rangePassed(bars, rules.maxRangePct)) return false
+        rules.changeMinPct?.let { if (changePct < it) return "涨幅 ${pct(changePct)} < ${pct(it)}" }
+        rules.changeMaxPct?.let { if (changePct > it) return "涨幅 ${pct(changePct)} > ${pct(it)}" }
+        if (rules.closePosMin > 0.0 && metrics.closePos < rules.closePosMin) {
+            return "收盘分位 ${two(metrics.closePos)} < ${two(rules.closePosMin)}"
+        }
+        ma20DistFailure(metrics, close, rules)?.let { return it }
+        if (rules.maxUpStreak > 0) {
+            val streak = upStreak(bars)
+            if (streak > rules.maxUpStreak) return "连涨 $streak 日 > ${rules.maxUpStreak} 日"
+        }
+        rangeFailure(bars, rules.maxRangePct)?.let { return it }
+        return breakoutFailure(metrics, close, rules)
+    }
+
+    /** 突破本体：新高口径与均线口径分别给出「差多少」。 */
+    private fun breakoutFailure(metrics: StrategyMetrics, close: Double, rules: PickRules): String? {
         if (rules.lookback > 0) {
-            if (metrics.priorHigh <= 0.0) return false
+            if (metrics.priorHigh <= 0.0) return "前 ${rules.lookback} 日最高价缺失"
             val threshold = metrics.priorHigh * (1.0 + rules.breakoutPct / PERCENT)
-            return close > threshold && metrics.ma5 > metrics.ma20
+            if (close <= threshold) {
+                return "未创 ${rules.lookback} 日新高：需 > ${two(threshold)}（现 ${two(close)}）"
+            }
+        } else {
+            val threshold = metrics.ma20 * (1.0 + rules.breakoutPct / PERCENT)
+            if (close <= threshold) {
+                return "收盘 ${two(close)} 未高于 MA20×${two(1.0 + rules.breakoutPct / PERCENT)}（${two(threshold)}）"
+            }
         }
-        val threshold = metrics.ma20 * (1.0 + rules.breakoutPct / PERCENT)
-        return close > threshold && metrics.ma5 > metrics.ma20
+        if (metrics.ma5 <= metrics.ma20) {
+            return "MA5 ${two(metrics.ma5)} 未站上 MA20 ${two(metrics.ma20)}"
+        }
+        return null
     }
 
     /**
      * 收盘距 20 日线的幅度窗口：太低说明还没启动，太高说明已经站在山顶上。
      * 两端都可留空；20 日线缺失时按通过处理（数据不足由突破条件自己兜住）。
      */
-    private fun ma20DistPassed(metrics: StrategyMetrics, close: Double, rules: PickRules): Boolean {
-        if (rules.ma20DistMinPct == null && rules.ma20DistMaxPct == null) return true
-        if (metrics.ma20 <= 0.0) return true
+    private fun ma20DistFailure(metrics: StrategyMetrics, close: Double, rules: PickRules): String? {
+        if (rules.ma20DistMinPct == null && rules.ma20DistMaxPct == null) return null
+        if (metrics.ma20 <= 0.0) return null
         val dist = (close / metrics.ma20 - 1.0) * PERCENT
-        if (rules.ma20DistMinPct != null && dist < rules.ma20DistMinPct) return false
-        if (rules.ma20DistMaxPct != null && dist > rules.ma20DistMaxPct) return false
-        return true
+        rules.ma20DistMinPct?.let { if (dist < it) return "距MA20 ${pct(dist)} < ${pct(it)}" }
+        rules.ma20DistMaxPct?.let { if (dist > it) return "距MA20 ${pct(dist)} > ${pct(it)}" }
+        return null
     }
 
     /** 连续上涨天数（含最后一天）；数据不足两天返回 0。 */
@@ -79,14 +123,26 @@ object RuleEvaluator {
     }
 
     /** 当日振幅上限：`(high-low)/昨收`，0 或 null 表示不限制。 */
-    private fun rangePassed(bars: List<DailyBar>, maxRangePct: Double?): Boolean {
-        if (maxRangePct == null || maxRangePct <= 0.0) return true
-        if (bars.size < 2) return true
+    private fun rangeFailure(bars: List<DailyBar>, maxRangePct: Double?): String? {
+        if (maxRangePct == null || maxRangePct <= 0.0) return null
+        if (bars.size < 2) return null
         val prevClose = bars[bars.size - 2].close
-        if (prevClose <= 0.0) return true
+        if (prevClose <= 0.0) return null
         val bar = bars.last()
-        return (bar.high - bar.low) / prevClose * PERCENT <= maxRangePct
+        val range = (bar.high - bar.low) / prevClose * PERCENT
+        return if (range <= maxRangePct) null else "振幅 ${pct(range)} > ${pct(maxRangePct)}"
     }
+
+    /** 一位小数的百分比文案，带正负号（+3.1% / -2.0%）。 */
+    private fun pct(value: Double): String = String.format(Locale.CHINA, "%+.1f%%", value)
+
+    /** 倍数、分位这类不带百分号的数值。 */
+    private fun one(value: Double): String = String.format(Locale.CHINA, "%.1f", value)
+
+    private fun two(value: Double): String = String.format(Locale.CHINA, "%.2f", value)
+
+    private fun ratio(volume: Double, average: Double): String =
+        if (average <= 0.0) "0.0" else one(volume / average)
 
     /** 回踩买点：收盘回落到 5 日线下方 `pullbackPct` 以上，但仍在 20 日线上方。 */
     fun buyHit(metrics: StrategyMetrics, close: Double, rules: BuyRules): Boolean {
@@ -105,7 +161,7 @@ object RuleEvaluator {
         costPrice: Double? = null,
     ): List<SignalTag> {
         if (!rules.enabled || bars.size < MIN_SELL_BARS) return emptyList()
-        val cost = costPrice?.takeIf { it > 0.0 } ?: simulatedCost(bars, rules)
+        val cost = effectiveCost(bars, rules, costPrice)
         val close = bars.last().close
         val pnl = Indicators.changeRatio(close, cost) * PERCENT
         val tags = mutableListOf<SignalTag>()
@@ -117,6 +173,13 @@ object RuleEvaluator {
         }
         return tags
     }
+
+    /**
+     * 卖出判定使用的成本价：有真实持仓成本就用它，否则按 `holdingDays` 前的收盘价模拟。
+     * 提示层要用同一个成本去算止损/止盈线，所以单独暴露，避免两处各算一遍算出不同线。
+     */
+    fun effectiveCost(bars: List<DailyBar>, rules: SellRules, costPrice: Double? = null): Double =
+        costPrice?.takeIf { it > 0.0 } ?: simulatedCost(bars, rules)
 
     private fun simulatedCost(bars: List<DailyBar>, rules: SellRules): Double {
         val index = bars.size - rules.holdingDays - 1

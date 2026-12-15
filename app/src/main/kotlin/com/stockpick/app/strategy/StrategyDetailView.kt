@@ -46,6 +46,7 @@ internal fun StrategyDetailDialog(
             costPrice = result.costPrice,
             pnlPct = result.pnlPct,
             filterNote = result.filterNote,
+            hints = result.hints,
         ),
         onDismiss = onDismiss,
         extrasLoader = loader,

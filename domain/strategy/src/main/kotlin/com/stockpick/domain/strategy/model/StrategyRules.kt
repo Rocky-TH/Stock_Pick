@@ -131,6 +131,7 @@ data class StrategyMetrics(
  * [bars] 只带最后 [CHART_BARS] 根日线，供详情页画 K 线；默认空列表，方便测试构造。
  * [costPrice] 非空表示这只票在持仓里，卖出信号按真实成本判定，[pnlPct] 即真实浮动盈亏。
  * [filterNote] 非空表示被条件筛选淘汰，内容是不会写进排序的理由（如「成交额 0.8 亿 < 1.0 亿」）。
+ * [hints] 是「按生效策略逐条判定」的结果（见 HintEvaluator），空表示本次没有逐条提示。
  */
 data class StrategyResult(
     val code: String,
@@ -145,6 +146,7 @@ data class StrategyResult(
     val costPrice: Double? = null,
     val pnlPct: Double? = null,
     val filterNote: String? = null,
+    val hints: List<StrategyHint> = emptyList(),
 ) {
     companion object {
         const val CHART_BARS = 60

@@ -487,3 +487,29 @@
   last_run: 2026-12-06
   last_result: 通过
   evidence: tests/system/reports/STR-20261206-01-M13.md 第 5 节、docs/preview-m13-buy.png、docs/preview-m13-sell.png
+
+- id: STC-MGT-026
+  title: 策略参数输入框化与历史别名归一
+  requirement: REQ-20261216-01
+  scenario: S-07、S-14
+  priority: P1
+  preconditions:
+    - 设备档里 stg-filter-basic 用别名键 turnover=5 / peMax=20 / pbMax=3
+    - 用户自建 MySell 用别名键 stop=-6 / take=10
+  steps:
+    - 我的 → 策略参数 → 策略 →「放量突破」编辑，数一数参数量
+    - 把「突破天数」由 60 改为 45 并保存，读 files/manage/manage.json
+    - 打开「成交额与量能」编辑，看换手率下限、PE上限、PB上限三行
+    - 保存该弹窗后再次读 manage.json
+    - 返回选股页重跑策略，对比摘要与入选数
+  expected:
+    - 每个参数一个输入框（选股 12 个），左列「键(单位) + 灰字说明」，不再出现「键=值」多行文本框
+    - 保存后落盘 "突破天数":"45"，此前只在内存的 "连涨上限":"4" 一并写回
+    - 换手率下限=5、PE上限=20、PB上限=3 来自别名，且不出现重复的「自定义参数 turnover」行
+    - 保存后键名归一为 换手率下限/PE上限/PB上限，值不变
+    - 「成交额下限(亿)」标签不重复拼单位；说明只保留「留空 = 该条件不启用」等口径
+    - 重跑摘要与入选数（0/10）与归一前一致
+  automated: true
+  last_run: 2026-12-16
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261216-01-M14.md 第 3 节、docs/preview-m14-params.png、docs/preview-m14-filter.png

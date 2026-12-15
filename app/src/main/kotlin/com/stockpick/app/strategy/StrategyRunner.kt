@@ -9,11 +9,13 @@ import com.stockpick.domain.market.spi.StockProfileSource
 import com.stockpick.domain.market.spi.StockUniverse
 import com.stockpick.domain.market.spi.UniverseEntry
 import com.stockpick.domain.market.spi.UniverseScope
+import com.stockpick.domain.strategy.engine.HintEvaluator
 import com.stockpick.domain.strategy.engine.StrategyEngine
 import com.stockpick.domain.strategy.model.CacheStats
 import com.stockpick.domain.strategy.model.DailyBar
 import com.stockpick.domain.strategy.model.KlineSeries
 import com.stockpick.domain.strategy.model.QuoteFacts
+import com.stockpick.domain.strategy.model.RuleSpec
 import com.stockpick.domain.strategy.model.StrategyResult
 import com.stockpick.domain.strategy.model.StrategyRules
 import com.stockpick.domain.strategy.spi.KlineSource
@@ -68,13 +70,13 @@ class StrategyRunner(
             return Outcome.Failure(AppError.InvalidConfig("pool", "股票池为空或成分未就绪"))
         }
         val rules = StrategyRulesBuilder.from(snapshot.strategies)
+        val specs = StrategyRulesBuilder.hintSpecs(snapshot.strategies)
         val costs = snapshot.holdings.associate { it.symbol to it.costPrice }
         val before = klines.stats()
         val startedAt = clock()
-        val ctx = AnalyzeContext(rules, costs, factsOf(entries.map { it.symbol }, rules))
+        val ctx = AnalyzeContext(rules, costs, factsOf(entries.map { it.symbol }, rules), specs)
         val results = analyzeAll(entries, ctx, offline, onProgress)
-        klines.flush()
-        val after = klines.stats()
+        val after = flushStats()
         return Outcome.Success(
             RunReport(
                 results = StrategyEngine.rank(results).stripStrategyBars(),
@@ -98,6 +100,12 @@ class StrategyRunner(
 
     /** 缓存统计：覆盖只数、最新交易日、占用字节，给管理页的缓存卡片用。 */
     fun cacheStats(): CacheStats = klines.stats()
+
+    /** 落盘后取一次统计：命中/新抓的差值靠前后两次 stats 相减，必须先把本批写回。 */
+    private suspend fun flushStats(): CacheStats {
+        klines.flush()
+        return klines.stats()
+    }
 
     /** 清空本地日线缓存。 */
     suspend fun clearCache() {
@@ -148,8 +156,11 @@ class StrategyRunner(
         }
         val named = KlineSeries(entry.symbol, entry.name.ifBlank { series.name }, series.bars)
         val facts = ctx.facts[entry.symbol] ?: QuoteFacts()
-        return when (val evaluated = StrategyEngine.evaluate(named, ctx.rules, ctx.costs[entry.symbol], facts)) {
-            is Outcome.Success -> evaluated.data
+        val cost = ctx.costs[entry.symbol]
+        return when (val evaluated = StrategyEngine.evaluate(named, ctx.rules, cost, facts)) {
+            is Outcome.Success -> evaluated.data.copy(
+                hints = HintEvaluator.build(named, ctx.specs, cost, facts),
+            )
             is Outcome.Failure -> ctx.fail(evaluated.error)
         }
     }
@@ -207,11 +218,13 @@ class StrategyRunner(
         is Outcome.Failure -> emptyList()
     }
 
-    /** 一批运行的共享状态：规则 + 持仓成本 + 档案字段 + 失败计数 + 分类汇总。 */
+    /** 一批运行的共享状态：规则 + 持仓成本 + 档案字段 + 逐条策略 + 失败计数与分类汇总。 */
     private class AnalyzeContext(
         val rules: StrategyRules,
         val costs: Map<String, Double>,
         val facts: Map<String, QuoteFacts> = emptyMap(),
+        /** 每条启用策略各一份参数，用于逐条提示；为空则只出合并结论。 */
+        val specs: List<RuleSpec> = emptyList(),
     ) {
         private val failed = AtomicInteger(0)
         private val failureSample = AtomicReference<String?>(null)
