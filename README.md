@@ -6,10 +6,11 @@ A 股选股 Android App：接入行情平台获取准实时数据，用可配置
 
 ## 当前状态
 
-- 阶段：**M14 策略参数输入框化与并行提示已完成**（策略参数从「键=值」文本框改为每个参数一个输入框，40 个字段带单位与说明，历史别名 `turnover`/`peMax`/`stop` 等打开即落到规范字段、保存即归一；每支股票按**每一条启用策略**并行提示，选股给差在哪、打分给分维得分与门槛差、卖出给三条实际价位）
-- 代码：`gradle :app:assembleDebug test detekt` 在 JDK 17 + Android SDK 35 环境实跑通过，产物 `app/build/outputs/apk/debug/app-debug.apk`
-- 测试：273 条单元测试全绿（36 个测试类）；系统用例 65 条（有效 64 条、废弃 1 条）全部通过，报告见 `tests/system/reports/STR-20261216-01-M14.md`
-- 文档：场景功能描述 v2.5、开发规范、8 份功能块详细设计、M1/M2/M3A/M3B/M4/M5/M6/M7/M8/M9/M10/M11/M12/M13/M14 设计文档均已完成
+- 阶段：**M15 应用图标与 1.0.0 安装包已交付**（自绘矢量启动图标：深墨底 + 三根阶梯红柱 + 白折线箭头，adaptive / legacy / monochrome 三套齐全；新增发布签名与 `versionCode 2` / `versionName 1.0.0`，产出可在 Android 8.0+ 安装的签名 APK）
+- 代码：`gradle :app:assembleDebug test detekt` 与 `gradle :app:assembleRelease` 在 JDK 17 + Android SDK 35 环境实跑通过
+- 安装包：`dist/StockPick-1.0.0-release.apk`（7.83 MB，v2 + v3 签名，zipalign 通过）
+- 测试：273 条单元测试全绿（36 个测试类）；系统用例 67 条（有效 66 条、废弃 1 条）全部通过，报告见 `tests/system/reports/STR-20261219-01-M15.md`
+- 文档：场景功能描述 v2.5、开发规范、8 份功能块详细设计、M1/M2/M3A/M3B/M4/M5/M6/M7/M8/M9/M10/M11/M12/M13/M14/M15 设计文档均已完成
 
 ## 构建前置条件
 
@@ -38,9 +39,30 @@ A 股选股 Android App：接入行情平台获取准实时数据，用可配置
 ./gradlew test
 ./gradlew detekt
 
+# 发布签名包（需 signing.properties 与 keystore/，见下节）
+./gradlew assembleRelease
+
 # 或使用本机已安装 Gradle
 gradle clean :app:assembleDebug test detekt
 ```
+
+### 打一个能装到别的手机上的签名包
+
+仓库只存配置示例，密钥与口令不进版本库（`.gitignore` 已含 `keystore/`、`*.jks`、`signing.properties`、`*.apk`）：
+
+1. 复制 `signing.properties.example` 为 `signing.properties`，填 `storeFile / storePassword / keyAlias / keyPassword`。
+2. 密钥放 `keystore/`（缺失时按示例里的 `keytool` 命令生成一次，保存好，后续升级必须用同一把）。
+3. `gradle :app:assembleRelease`，产物 `app/build/outputs/apk/release/app-release.apk`，拷到 `dist/` 改名存档。
+4. 发布前三步校验：
+
+```powershell
+$bt = "D:\Program\android-sdk\build-tools\35.0.0"
+& "$bt\apksigner.bat" verify --print-certs --verbose dist\StockPick-1.0.0-release.apk
+& "$bt\aapt2.exe" dump badging dist\StockPick-1.0.0-release.apk | Select-String "package|sdkVersion"
+& "$bt\zipalign.exe" -c 4 dist\StockPick-1.0.0-release.apk
+```
+
+`signing.properties` 或 keystore 缺失时 Gradle 自动跳过签名配置，`assembleDebug` 不受影响，`assembleRelease` 会产出未签名包。
 
 ### 在模拟器上看运行效果（debug 自检页）
 
@@ -323,6 +345,22 @@ gradle :domain:strategy:backtest -PbacktestArgs="--grid --start 2026-11-02 --end
 
 ![详情页底部：6 条生效策略逐条结论与理由](docs/preview-m14-hints.png)
 
+## 应用图标与通用安装包速览（M15）
+
+- **图标手绘而非文生图**：深墨底 `#14171C` 上三根阶梯走高的红蜡烛（渐变 `#FF5B60 → #D3242A`、带上影线）+ 一条白折线收进实心三角箭头，直接对应「选股 → 走高」。试过 4 版文生图，模型对「白折线 + 箭头」的线宽与交点不可控，48px 下糊成方块，最终改成矢量坐标手绘。
+- **三套图层齐全**：`mipmap-anydpi` 的 adaptive 图标（背景取 `@color`、前景 + monochrome），加 `mipmap-mdpi~xxxhdpi` 的 48/72/96/144/192 位图兜底老启动器；minSdk 26 下把目录从 `mipmap-anydpi-v26` 改回 `mipmap-anydpi`，去掉 lint 的冗余限定符告警。
+- **安全圆内构图**：图形整体按 0.88 收到 66dp 安全圆里，圆形遮罩下柱体和箭头都完整；Android 13+ 主题图标开启时走 monochrome，由系统着色。
+- **通用安装包**：`keystore/stockpick-release.jks`（RSA 4096 / PKCS12 / 30 年）签出 `dist/StockPick-1.0.0-release.apk`，7.83 MB，`versionCode 2` / `versionName 1.0.0` / minSdk 26 / targetSdk 35，v2 + v3 签名与 zipalign 均通过，Android 8.0 以上可直接安装。
+- **实机已验证**：Android 15 模拟器卸载 debug 后装 release、启动进行情页正常，应用抽屉图标显示正常；验收后已把 debug 包与原数据（`manage.json`、`stockpick.db`）原样装回。
+
+![图标方形圆角 1024 预览](docs/preview-m15-icon-1024.png)
+
+![图标圆形遮罩 1024 预览](docs/preview-m15-icon-round-1024.png)
+
+![应用抽屉实机截图：StockPick 深底红柱图标](docs/preview-m15-launcher.png)
+
+![release 包启动后的行情页](docs/preview-m15-release-home.png)
+
 ## 文档
 
 | 文档 | 路径 |
@@ -354,9 +392,10 @@ gradle :domain:strategy:backtest -PbacktestArgs="--grid --start 2026-11-02 --end
 | M12 设计 | `docs/design/DS-20261205-03-M12分时落库随池多源兜底与策略扩窗再寻优.md` |
 | M13 设计 | `docs/design/DS-20261206-01-M13收益归因与短线过滤寻优.md` |
 | M14 设计 | `docs/design/DS-20261216-01-M14策略参数输入框与并行提示.md` |
-| 界面截图 | `docs/preview-home-quote.png`（自选行情）<br>`docs/preview-quote-detail.png`（行情 K 线详情）<br>`docs/preview-pick-list.png`（选股结果）<br>`docs/preview-pick-detail.png`（个股详情）<br>`docs/preview-pick-only.png`（只看入选）<br>`docs/preview-market-debug.png`（行情自检）<br>`docs/preview-manage-source.png`（数据源页）<br>`docs/preview-manage-pool.png`（股票池）<br>`docs/preview-manage-strategy.png`（策略）<br>`docs/preview-market-custom.png`（自定义源接管报价）<br>`docs/preview-manage-source-json.png`（JSON 协议源）<br>`docs/preview-manage-cookie.png`（雪球凭证）<br>`docs/preview-manage-confirm.png`（删除确认） |
+| M15 设计 | `docs/design/DS-20261219-01-M15应用图标与通用安装包.md` |
+| 界面截图 | `docs/preview-m15-icon-1024.png`（应用图标方版）<br>`docs/preview-m15-icon-round-1024.png`（应用图标圆版）<br>`docs/preview-m15-launcher.png`（应用抽屉实机）<br>`docs/preview-m15-release-home.png`（release 包行情页）<br>`docs/preview-home-quote.png`（自选行情）<br>`docs/preview-quote-detail.png`（行情 K 线详情）<br>`docs/preview-pick-list.png`（选股结果）<br>`docs/preview-pick-detail.png`（个股详情）<br>`docs/preview-pick-only.png`（只看入选）<br>`docs/preview-market-debug.png`（行情自检）<br>`docs/preview-manage-source.png`（数据源页）<br>`docs/preview-manage-pool.png`（股票池）<br>`docs/preview-manage-strategy.png`（策略）<br>`docs/preview-market-custom.png`（自定义源接管报价）<br>`docs/preview-manage-source-json.png`（JSON 协议源）<br>`docs/preview-manage-cookie.png`（雪球凭证）<br>`docs/preview-manage-confirm.png`（删除确认） |
 | 系统测试用例库 | `tests/system/cases/INDEX.md` |
-| 系统测试报告 | `tests/system/reports/STR-20261216-01-M14.md`（M14）<br>`tests/system/reports/STR-20261206-01-M13.md`（M13）<br>`tests/system/reports/STR-20261205-03-M12.md`（M12）<br>`tests/system/reports/STR-20261205-02-M11.md`（M11）<br>`tests/system/reports/STR-20261205-01-M10.md`（M10）<br>`tests/system/reports/STR-20261203-01-M9.md`（M9）<br>`tests/system/reports/STR-20261202-02-M8.md`（M8）<br>`tests/system/reports/STR-20261202-01-M7.md`（M7）<br>`tests/system/reports/STR-20261201-01-M6.md`（M6）<br>`tests/system/reports/STR-20261130-01-M5.md`（M5）<br>`tests/system/reports/STR-20261129-01-M4.md`（M4）<br>`tests/system/reports/STR-20261127-02-M3B.md`（M3B）<br>`tests/system/reports/STR-20261127-01-M3A.md`（M3A）<br>`tests/system/reports/STR-20261125-01-M2R.md`（M2 修订）<br>`tests/system/reports/STR-20261123-01-M2.md`（M2）<br>`tests/system/reports/STR-20261121-01-M1.md`（M1） |
+| 系统测试报告 | `tests/system/reports/STR-20261219-01-M15.md`（M15）<br>`tests/system/reports/STR-20261216-01-M14.md`（M14）<br>`tests/system/reports/STR-20261206-01-M13.md`（M13）<br>`tests/system/reports/STR-20261205-03-M12.md`（M12）<br>`tests/system/reports/STR-20261205-02-M11.md`（M11）<br>`tests/system/reports/STR-20261205-01-M10.md`（M10）<br>`tests/system/reports/STR-20261203-01-M9.md`（M9）<br>`tests/system/reports/STR-20261202-02-M8.md`（M8）<br>`tests/system/reports/STR-20261202-01-M7.md`（M7）<br>`tests/system/reports/STR-20261201-01-M6.md`（M6）<br>`tests/system/reports/STR-20261130-01-M5.md`（M5）<br>`tests/system/reports/STR-20261129-01-M4.md`（M4）<br>`tests/system/reports/STR-20261127-02-M3B.md`（M3B）<br>`tests/system/reports/STR-20261127-01-M3A.md`（M3A）<br>`tests/system/reports/STR-20261125-01-M2R.md`（M2 修订）<br>`tests/system/reports/STR-20261123-01-M2.md`（M2）<br>`tests/system/reports/STR-20261121-01-M1.md`（M1） |
 
 ## 下一步
 
@@ -365,7 +404,7 @@ gradle :domain:strategy:backtest -PbacktestArgs="--grid --start 2026-11-02 --end
 3. **跑全池与定时**：全 A 5565 只分批跑 + 盘后定时执行，结果落盘做历史对比（同步已按 15 分钟跑池内，策略仍手动/按池运行）。
 4. **行情块补强**：雪球 Cookie 真机联调、跨网络延迟样本、WebSocket 推送；分时图已在 M9 落地。
 5. **管理页同花顺化**：管理中心三页签目前仍是 Material 观感。
-6. **明细字段入筛**：换手率、PE、PB 已入库并展示，尚未加入筛选条件；要不要开放需先定口径。
+6. **发布工程化**：release 目前 `isMinifyEnabled = false`（7.83 MB），可加 R8 + 资源压缩出一版体积对照；启动页与 CI 出包留待后续。
 
 
 

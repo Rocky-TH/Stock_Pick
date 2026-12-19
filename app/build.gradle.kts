@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -7,6 +9,16 @@ plugins {
     alias(libs.plugins.detekt)
 }
 
+// 发布签名：口令放 signing.properties（不入库），keystore 放 keystore/（不入库）。
+// 两个文件缺任何一个都只是不出签名包，debug 构建不受影响。
+val releaseSigning = Properties().apply {
+    val file = rootProject.file("signing.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+val hasReleaseSigning = releaseSigning.getProperty("storeFile")?.let {
+    rootProject.file(it).exists()
+} == true
+
 android {
     namespace = "com.stockpick.app"
     compileSdk = 35
@@ -15,13 +27,31 @@ android {
         applicationId = "com.stockpick.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "1.0.0"
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = rootProject.file(releaseSigning.getProperty("storeFile"))
+                storePassword = releaseSigning.getProperty("storePassword")
+                keyAlias = releaseSigning.getProperty("keyAlias")
+                keyPassword = releaseSigning.getProperty("keyPassword")
+                // v1 给老安装器/第三方市场兜底，v2 是 Android 7 起的主方案，v3 支持密钥轮换。
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 

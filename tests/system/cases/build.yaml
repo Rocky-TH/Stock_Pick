@@ -38,3 +38,45 @@
   evidence: tests/system/reports/STR-20261125-01-M2R.md（含 M2 两轮回归）
 
 
+
+- id: STC-BLD-003
+  title: 应用启动图标三套资源齐备且遮罩不切主体
+  requirement: REQ-20261219-01
+  scenario: S-01
+  priority: P1
+  preconditions:
+    - minSdk 26、compileSdk 35
+    - 已安装 tools/icon/render_icon.ps1 渲染的位图
+  steps:
+    - 检查 mipmap-anydpi/ic_launcher.xml 与 ic_launcher_round.xml 的 background / foreground / monochrome
+    - 检查 mipmap-mdpi~xxxhdpi 各含 ic_launcher.png 与 ic_launcher_round.png
+    - 安装到 Android 15 模拟器，开与关主题图标各看一次应用抽屉
+  expected:
+    - 三种图层均能解析，桌面显示深墨底 + 三根红柱 + 白折线箭头
+    - 圆形遮罩下柱体与箭头完整，未被切角
+    - 主题图标开启时由系统按 monochrome 着色，关闭后恢复品牌色
+  automated: false
+  last_run: 2026-12-19
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261219-01-M15.md、docs/preview-m15-launcher.png
+
+- id: STC-BLD-004
+  title: release 包签名、对齐与通用安装
+  requirement: REQ-20261219-02
+  scenario: S-01
+  priority: P0
+  preconditions:
+    - signing.properties 与 keystore/stockpick-release.jks 就位
+    - Build-Tools 35.0.0 可用
+  steps:
+    - 执行 gradle :app:assembleRelease
+    - 执行 apksigner verify --print-certs --verbose、aapt2 dump badging、zipalign -c 4
+    - 在干净模拟器上 adb install -r，启动并查看行情页
+  expected:
+    - 验签通过（v2 + v3），zipalign 通过
+    - badging 显示 versionCode 2 / versionName 1.0.0 / minSdk 26 / targetSdk 35
+    - 安装成功、启动不崩溃、行情页正常渲染
+  automated: false
+  last_run: 2026-12-19
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261219-01-M15.md、dist/StockPick-1.0.0-release.apk

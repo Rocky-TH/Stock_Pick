@@ -26,6 +26,7 @@ keystore/
 *.jks
 *.keystore
 secrets.properties
+signing.properties
 
 # 回测数据与产物（体积大，可由 tools/backtest 脚本重建）
 /tests/backtest/data/*.csv

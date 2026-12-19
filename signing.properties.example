@@ -1,0 +1,6 @@
+# 发布签名配置示例：复制成 signing.properties 再填自己的口令。
+# signing.properties 与 keystore 都不入库，见 .gitignore。
+storeFile=keystore/stockpick-release.jks
+storePassword=change-me
+keyAlias=stockpick
+keyPassword=change-me

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?><!-- 主题图标（Android 13+）：只留形状，颜色由系统着色；几何与前景层一致。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.88"
+        android:scaleY="0.88">
+
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M32,62h11v16h-11zM48,54h11v24h-11zM64,48h11v30h-11z" />
+        <path
+            android:pathData="M37.5,57L37.5,62M37.5,78L37.5,81M53.5,49L53.5,54M53.5,78L53.5,81M69.5,43L69.5,48M69.5,78L69.5,81"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeLineCap="round"
+            android:strokeWidth="1.8" />
+        <path
+            android:pathData="M28,48L42,34L57,40L71,26"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:strokeWidth="4.2" />
+        <path
+            android:pathData="M73.5,23.5L69.9,32.7L64.3,27.1Z"
+            android:fillColor="#FFFFFFFF" />
+    </group>
+</vector>

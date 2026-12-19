@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 启动图标底板：深墨色。桌面上与同花顺白底界面形成反差，红柱白线在深底上对比最强。 -->
+    <color name="ic_launcher_background">#FF14171C</color>
+</resources>

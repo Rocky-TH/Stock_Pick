@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?><!--
+  adaptive icon 前景层：三根阶梯走高的红色蜡烛 + 一条白折线箭头。
+  group 缩放 0.88 并绕 108 中心收缩，让图形落在 66dp 安全圆内且四周留白（圆形/方形/水滴遮罩都不切主体）。
+  纯矢量，任何密度都不糊；小到 48dp 仍能看出「红柱走高 + 白箭头」。
+  改这里时同步改 tools/icon/render_icon.ps1（legacy PNG 用同一套坐标）。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.88"
+        android:scaleY="0.88">
+
+        <!-- 柱 1：最低 -->
+        <path
+            android:pathData="M37.5,57L37.5,62"
+            android:strokeColor="#FF8A8F"
+            android:strokeLineCap="round"
+            android:strokeWidth="1.8" />
+        <path android:pathData="M32,62h11v16h-11z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:endY="78"
+                    android:startY="62"
+                    android:type="linear">
+                    <item
+                        android:color="#FFFF5B60"
+                        android:offset="0" />
+                    <item
+                        android:color="#FFD3242A"
+                        android:offset="1" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path
+            android:pathData="M37.5,78L37.5,81"
+            android:strokeColor="#FFB02026"
+            android:strokeLineCap="round"
+            android:strokeWidth="1.8" />
+
+        <!-- 柱 2：居中 -->
+        <path
+            android:pathData="M53.5,49L53.5,54"
+            android:strokeColor="#FF8A8F"
+            android:strokeLineCap="round"
+            android:strokeWidth="1.8" />
+        <path android:pathData="M48,54h11v24h-11z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:endY="78"
+                    android:startY="54"
+                    android:type="linear">
+                    <item
+                        android:color="#FFFF5B60"
+                        android:offset="0" />
+                    <item
+                        android:color="#FFD3242A"
+                        android:offset="1" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path
+            android:pathData="M53.5,78L53.5,81"
+            android:strokeColor="#FFB02026"
+            android:strokeLineCap="round"
+            android:strokeWidth="1.8" />
+
+        <!-- 柱 3：最高 -->
+        <path
+            android:pathData="M69.5,43L69.5,48"
+            android:strokeColor="#FF8A8F"
+            android:strokeLineCap="round"
+            android:strokeWidth="1.8" />
+        <path android:pathData="M64,48h11v30h-11z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:endY="78"
+                    android:startY="48"
+                    android:type="linear">
+                    <item
+                        android:color="#FFFF6A6E"
+                        android:offset="0" />
+                    <item
+                        android:color="#FFD3242A"
+                        android:offset="1" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path
+            android:pathData="M69.5,78L69.5,81"
+            android:strokeColor="#FFB02026"
+            android:strokeLineCap="round"
+            android:strokeWidth="1.8" />
+
+        <!-- 白色折线 + 实心三角箭头：压在柱子上方，读作「行情走高」。箭头用填充三角而非两笔线条，小尺寸下不会糊成一块方块。 -->
+        <path
+            android:pathData="M28,48L42,34L57,40L71,26"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:strokeWidth="4.2" />
+        <path
+            android:pathData="M73.5,23.5L69.9,32.7L64.3,27.1Z"
+            android:fillColor="#FFFFFFFF" />
+    </group>
+</vector>
