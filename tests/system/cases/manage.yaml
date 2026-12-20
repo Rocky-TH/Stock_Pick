@@ -513,3 +513,46 @@
   last_run: 2026-12-16
   last_result: 通过
   evidence: tests/system/reports/STR-20261216-01-M14.md 第 3 节、docs/preview-m14-params.png、docs/preview-m14-filter.png
+
+- id: STC-MGT-027
+  title: 池卡片极简化、设置弹窗收纳编辑项、点池名进池内页
+  requirement: REQ-20261220-01
+  scenario: S-08
+  priority: P0
+  preconditions:
+    - 已有自建池 MyPool，池内 10 只
+  steps:
+    - 进入管理中心 → 股票池，看卡片上的信息
+    - 点卡片右端「设置」，查看弹窗内的动作
+    - 点池名进入池内页，核对返回条、工具条与每行内容
+    - 在设置弹窗点「保留本地数据」开关并保存，重进卡片看是否仍只显示数量
+  expected:
+    - 卡片只有池名与「共 10 只」，不出现成分列表、开关或其他元信息
+    - 设置弹窗内含改名 / 编辑代码 / 保留本地数据开关 / 删除股票池
+    - 池内页返回条显示「MyPool · 10 只」，每行为名称/代码/现价/涨跌幅/移除
+    - 开关切换后卡片仍只显示数量，开关状态在弹窗内可见
+  automated: false
+  last_run: 2026-12-20
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261220-01-M16.md 第 3 节、docs/preview-m16-pool-list.png、docs/preview-m16-pool-settings.png、docs/preview-m16-pool-detail.png
+
+- id: STC-MGT-028
+  title: 池内多选添加有提示且入库、单只移除只动一只
+  requirement: REQ-20261220-02
+  scenario: S-08
+  priority: P0
+  preconditions:
+    - 池内 10 只，全 A 候选可搜索
+  steps:
+    - 池内页点「搜索添加」，勾 6 只已在池的股票后点「加入股票池」
+    - 改按「价格 ≤ 10」筛选，勾 5 只（4 只在池外）后加入
+    - 回到池内页点某只右侧「移除」
+  expected:
+    - 第 1 轮提示「已加入 6 只（新增 0 只），池内共 10 只」，池仍 10 只
+    - 第 2 轮提示「已加入 5 只（新增 4 只），池内共 14 只」，池头变 14 只
+    - 移除后提示「已从「MyPool」移除 600519.SH」，池变 13 只且其余成分不变
+    - 失败场景（如写盘异常）错误文案留在弹窗内，已勾选不清空
+  automated: false
+  last_run: 2026-12-20
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261220-01-M16.md 第 3.1 节、docs/preview-m16-add-new.png、docs/preview-m16-remove-one.png

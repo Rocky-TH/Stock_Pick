@@ -165,6 +165,23 @@ class ManageRepository(
         Outcome.Success(current.copy(pools = updated))
     }
 
+    /**
+     * 从自选池里移除单只成分股（池内页的「移除」按钮）。
+     *
+     * 与 [setPoolSymbols] 的区别是只删一只、其余原样保留：池内页一次点一行，
+     * 不该要求调用方把整个列表再拼一遍，也避免并发编辑时把别人刚加的票覆盖掉。
+     */
+    suspend fun removePoolSymbol(poolId: String, symbol: String): Outcome<ManageSnapshot> = commit { current ->
+        val target = current.pools.firstOrNull { it.id == poolId } ?: return@commit missing(poolId)
+        if (target.kind != PoolKind.CUSTOM) {
+            return@commit invalid("symbols", "只有自建股票池可以移除成分股")
+        }
+        val code = SymbolRules.normalize(symbol) ?: return@commit invalid("symbol", "股票代码无法解析：$symbol")
+        if (code !in target.symbols) return@commit Outcome.Success(current)
+        val updated = current.pools.map { if (it.id == poolId) target.copy(symbols = target.symbols - code) else it }
+        Outcome.Success(current.copy(pools = updated))
+    }
+
     suspend fun createStrategy(
         category: StrategyCategory,
         name: String,

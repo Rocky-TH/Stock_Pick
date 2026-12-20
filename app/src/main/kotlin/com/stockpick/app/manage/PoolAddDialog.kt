@@ -25,7 +25,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +42,7 @@ import com.stockpick.domain.manage.model.StockPool
 import com.stockpick.domain.market.model.StockProfile
 import com.stockpick.domain.market.spi.UniverseEntry
 import com.stockpick.domain.market.spi.UniverseScope
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -92,6 +92,24 @@ private class PoolAddState(private val ctx: ManagerContext, private val pool: St
         private set
     var selected by mutableStateOf<Set<String>>(emptySet())
         private set
+
+    /** 提交中：按钮变「加入中…」并禁用，避免连点产生多次合并。 */
+    var submitting by mutableStateOf(false)
+        private set
+
+    /** 提交失败原因：留在弹窗里显示，不清空已选项，用户可以直接重试。 */
+    var submitError by mutableStateOf<String?>(null)
+        private set
+
+    fun beginSubmit() {
+        submitting = true
+        submitError = null
+    }
+
+    fun endSubmit(error: String?) {
+        submitting = false
+        submitError = error
+    }
 
     val filter: PoolFilter
         get() = PoolFilter(
@@ -180,10 +198,14 @@ private fun UniverseEntry.toCandidate(profile: StockProfile?): PoolCandidate =
 /**
  * 往股票池添加股票：名称/代码搜索 + 价格、总市值、行业条件过滤，勾选后批量加入。
  * 条件筛选与「条件筛选策略」是两码事——这里只决定加哪些票，不参与打分。
+ *
+ * 写操作交给调用方传进来的 [scope]（管理页的作用域，比弹窗活得久）：
+ * 早前用弹窗自己的 rememberCoroutineScope，点「加入」后立刻 onDismiss，
+ * 弹窗一销毁协程就被取消，一次勾多只时写盘还没落完就没了——界面不报错，池里也没进票。
  */
+@Suppress("LongParameterList") // 弹窗输入就是这四样：上下文、目标池、外部作用域、关闭回调
 @Composable
-fun PoolAddDialog(ctx: ManagerContext, pool: StockPool, onDismiss: () -> Unit) {
-    val scope = rememberCoroutineScope()
+fun PoolAddDialog(ctx: ManagerContext, pool: StockPool, scope: CoroutineScope, onDismiss: () -> Unit) {
     val state = remember(pool.id) { PoolAddState(ctx, pool) }
     LaunchedEffect(pool.id) { state.load(false) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -200,13 +222,35 @@ fun PoolAddDialog(ctx: ManagerContext, pool: StockPool, onDismiss: () -> Unit) {
                 DialogBody(
                     state = state,
                     onRefresh = { scope.launch { state.load(true) } },
-                    onAdd = {
-                        val codes = state.selected.toList()
-                        ctx.run(scope) { ctx.repository.addPoolSymbols(pool.id, codes) }
-                        onDismiss()
-                    },
+                    onAdd = { submit(ctx, pool, scope, state, onDismiss) },
                 )
             }
+        }
+    }
+}
+
+/** 提交已选：成功才关窗并提示新增数量，失败把原因留在弹窗里，勾选不丢。 */
+@Suppress("LongParameterList") // 提交要拿到上下文、池、作用域、勾选状态与关闭回调
+private fun submit(
+    ctx: ManagerContext,
+    pool: StockPool,
+    scope: CoroutineScope,
+    state: PoolAddState,
+    onDismiss: () -> Unit,
+) {
+    val codes = state.selected.toList()
+    if (codes.isEmpty() || state.submitting) return
+    val before = pool.symbols.size
+    state.beginSubmit()
+    scope.launch {
+        when (val result = ctx.repository.addPoolSymbols(pool.id, codes)) {
+            is Outcome.Success -> {
+                val total = result.data.pools.firstOrNull { it.id == pool.id }?.symbols?.size ?: before
+                state.endSubmit(null)
+                ctx.messenger.onNotice("已加入 ${codes.size} 只（新增 ${total - before} 只），池内共 $total 只")
+                onDismiss()
+            }
+            is Outcome.Failure -> state.endSubmit("加入失败：${result.error}")
         }
     }
 }
@@ -391,6 +435,14 @@ private fun CandidateRow(candidate: PoolCandidate, checked: Boolean, onToggle: (
 @Composable
 private fun Footer(state: PoolAddState, onAdd: () -> Unit) {
     HorizontalDivider(color = StockColors.Divider)
+    state.submitError?.let {
+        Text(
+            text = it,
+            color = StockColors.Accent,
+            fontSize = NOTE_FONT.sp,
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        )
+    }
     Row(
         modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -404,6 +456,8 @@ private fun Footer(state: PoolAddState, onAdd: () -> Unit) {
             Text("清空", fontSize = NOTE_FONT.sp)
         }
         Spacer(Modifier.weight(1f))
-        Button(onClick = onAdd, enabled = state.selected.isNotEmpty()) { Text("加入股票池") }
+        Button(onClick = onAdd, enabled = state.selected.isNotEmpty() && !state.submitting) {
+            Text(if (state.submitting) "加入中…" else "加入股票池")
+        }
     }
 }

@@ -80,3 +80,46 @@
   last_run: 2026-12-19
   last_result: 通过
   evidence: tests/system/reports/STR-20261219-01-M15.md、dist/StockPick-1.0.0-release.apk
+
+- id: STC-BLD-005
+  title: 升级清单解析与版本裁决（字段缺失、摘要格式、minSdk 拦截）
+  requirement: REQ-20261220-03
+  scenario: S-01
+  priority: P0
+  preconditions:
+    - :domain:update 模块已接入 :core:common
+  steps:
+    - 用完整清单（versionCode/versionName/apkUrl/sizeBytes/sha256/minSdk）调 UpdateManifestParser.parse
+    - 分别去掉 versionCode、把 sha256 写成 65 位、把 apkUrl 写成 ftp 地址
+    - 用 versionCode 4 与当前 3 比较，再与当前 3、当前 5 比较，最后把 minSdk 抬到 99
+  expected:
+    - 完整清单解析成功，apkUrl 与 url 字段名都能识别
+    - 缺字段 / 摘要长度不对 / 非 http(s) 分别返回 Failure 且 reason 指明字段
+    - verdict 依次为 NEWER / SAME / OLDER；minSdk 高于设备时为 BLOCKED 并给出原因
+  automated: true
+  last_run: 2026-12-20
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261220-01-M16.md 第 2 节（:domain:update 14 条单测）
+
+- id: STC-BLD-006
+  title: 应用内覆盖升级保留配置与数据
+  requirement: REQ-20261220-03
+  scenario: S-01
+  priority: P0
+  preconditions:
+    - 设备已装 1.1.0（versionCode 3），签名来自 keystore/stockpick-release.jks
+    - 同签名 1.1.1（versionCode 4）已托管在可访问的清单地址
+  steps:
+    - 我的 → 软件升级，填清单地址并检查更新
+    - 下载安装包，核对界面上的摘要比对结果
+    - 允许来自此来源的安装，走系统安装器完成更新
+    - 对比升级前后的 firstInstallTime / lastUpdateTime 与 files/manage、databases 的大小和时间戳
+  expected:
+    - 检查更新显示「发现新版本 1.1.1 (4)」，下载完成提示「摘要一致」
+    - 系统安装器弹「Do you want to update this app?」，安装后版本为 1.1.1
+    - firstInstallTime 不变、lastUpdateTime 更新；manage.json 与 stockpick.db 大小与时间戳不变
+    - 启动后自选 10 只与持仓记录完整
+  automated: false
+  last_run: 2026-12-20
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261220-01-M16.md 第 4 节、docs/preview-m16-update-downloaded.png、docs/preview-m16-upgraded-home.png

@@ -28,6 +28,7 @@ include(
     ":domain:manage",
     ":domain:strategy",
     ":domain:score",
+    ":domain:update",
     ":algo:api",
     ":engine:factor",
     ":engine:score",

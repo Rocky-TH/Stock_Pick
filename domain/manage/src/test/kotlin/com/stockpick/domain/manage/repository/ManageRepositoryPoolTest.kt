@@ -130,6 +130,34 @@ class ManageRepositoryPoolTest {
     }
 
     @Test
+    fun `移除单只不影响其他成分股`() = runTest {
+        val repo = repository()
+        repo.load()
+        repo.createPool("删一只", PoolKind.CUSTOM, "600519, 000001, 300750")
+        val pool = repo.state.value.pools.first { it.name == "删一只" }
+        assertTrue(repo.removePoolSymbol(pool.id, "000001.SZ") is Outcome.Success)
+        assertEquals(listOf("600519.SH", "300750.SZ"), repo.state.value.pools.first { it.id == pool.id }.symbols)
+        // 再删已不存在的、或非法代码，都不改变内容
+        assertTrue(repo.removePoolSymbol(pool.id, "000001.SZ") is Outcome.Success)
+        assertEquals(listOf("600519.SH", "300750.SZ"), repo.state.value.pools.first { it.id == pool.id }.symbols)
+        assertTrue(repo.removePoolSymbol(pool.id, "bad") is Outcome.Failure)
+        assertTrue(repo.removePoolSymbol("pool-missing", "600519.SH") is Outcome.Failure)
+    }
+
+    @Test
+    fun `移除后落盘再读仍生效`() = runTest {
+        val store = FakeManageStore()
+        val repo = repository(store)
+        repo.load()
+        repo.createPool("持久", PoolKind.CUSTOM, "600519, 000001")
+        val pool = repo.state.value.pools.first()
+        repo.removePoolSymbol(pool.id, "600519.SH")
+        val reloaded = repository(store)
+        reloaded.load()
+        assertEquals(listOf("000001.SZ"), reloaded.state.value.pools.first().symbols)
+    }
+
+    @Test
     fun `新建池默认保留本地数据`() = runTest {
         val repo = repository()
         repo.load()

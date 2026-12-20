@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 升级包只从 cache/update 暴露给系统安装器；其余目录（files、databases、外部存储）一律不共享 -->
+<paths>
+    <cache-path name="update" path="update/" />
+</paths>

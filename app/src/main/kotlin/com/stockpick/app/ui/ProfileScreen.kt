@@ -40,6 +40,7 @@ internal class ProfileActions(
     val onHoldings: () -> Unit,
     val onManager: (ManageTab) -> Unit,
     val onInspect: () -> Unit,
+    val onUpdate: () -> Unit,
 )
 
 /** 页面选项：是否 debug 包、以及各入口回调。 */
@@ -110,6 +111,7 @@ private fun MenuSection(snapshot: ManageSnapshot, options: ProfileOptions) {
         MenuRow("股票池", "自建股票池，支持搜索与条件筛选添加", { options.actions.onManager(ManageTab.POOL) })
         MenuRow("策略参数", "选股 / 条件筛选 / 打分权重 / 买入 / 卖出", { options.actions.onManager(ManageTab.STRATEGY) })
         MenuRow("交易缓存", "日线落盘，策略离线也能跑整池", { options.actions.onManager(ManageTab.CACHE) })
+        MenuRow("软件升级", "覆盖安装新版本，池、策略与本地库保留", options.actions.onUpdate)
         if (options.debug) MenuRow("行情自检", "选源结果、各源分数与报价明细", options.actions.onInspect)
         Text(
             text = "持仓 ${snapshot.holdings.size} 笔 · 策略 ${snapshot.strategies.size} 条 · 池 ${snapshot.pools.size} 个",

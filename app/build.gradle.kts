@@ -27,8 +27,8 @@ android {
         applicationId = "com.stockpick.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.0.0"
+        versionCode = 3
+        versionName = "1.1.0"
     }
 
     signingConfigs {
@@ -79,6 +79,7 @@ dependencies {
     implementation(project(":domain:market"))
     implementation(project(":domain:manage"))
     implementation(project(":domain:strategy"))
+    implementation(project(":domain:update"))
     implementation(project(":data:market"))
     implementation(project(":data:manage"))
     implementation(libs.kotlinx.coroutines.core)

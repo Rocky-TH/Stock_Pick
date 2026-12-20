@@ -1,5 +1,6 @@
 package com.stockpick.app.manage
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,8 +9,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -17,98 +20,264 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stockpick.core.designsystem.StockColors
 import com.stockpick.domain.manage.model.ManageSnapshot
 import com.stockpick.domain.manage.model.PoolKind
 import com.stockpick.domain.manage.model.StockPool
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineScope
 
-/** 股票池行上的四个动作 + 「保留本地数据」开关。 */
-private class PoolActions(
-    val onAdd: () -> Unit,
-    val onRename: () -> Unit,
-    val onSymbols: () -> Unit,
-    val onDelete: () -> Unit,
-    val onKeepLocalData: (Boolean) -> Unit,
-)
+private const val CARD_TITLE_FONT = 15
+private const val CARD_COUNT_FONT = 12
+private const val CARD_PADDING = 14
+private const val ROW_GAP = 2
 
-@Suppress("LongMethod") // Compose 组合清单：池列表 + 四个弹窗入口，拆分会打断同一份状态
+/** 池卡片上的两个入口：点名称进池内页，点右侧「设置」开弹窗。 */
+private class PoolRowActions(val onOpen: () -> Unit, val onSettings: () -> Unit)
+
+/**
+ * 股票池列表：每张卡片只有「名字 + 共几只」，编辑类动作收进右侧设置弹窗。
+ *
+ * 列表页只回答"我有哪些池、各有多少票"，具体改哪只票要先进去——
+ * 这样一屏能放更多池，也不会让四个按钮把每张卡片撑成一大块。
+ */
 @Composable
-fun PoolTab(ctx: ManagerContext, snapshot: ManageSnapshot) {
-    val scope = rememberCoroutineScope()
+fun PoolTab(ctx: ManagerContext, snapshot: ManageSnapshot, scope: CoroutineScope) {
     var creating by remember { mutableStateOf(false) }
+    var settings by remember { mutableStateOf<StockPool?>(null) }
     var renaming by remember { mutableStateOf<StockPool?>(null) }
     var editing by remember { mutableStateOf<StockPool?>(null) }
     var deleting by remember { mutableStateOf<StockPool?>(null) }
-    var adding by remember { mutableStateOf<StockPool?>(null) }
+    var detailId by remember { mutableStateOf<String?>(null) }
 
+    val detail = detailId?.let { id -> snapshot.pools.firstOrNull { it.id == id } }
+    if (detail != null) {
+        PoolDetailPage(ctx = ctx, pool = detail, scope = scope, onBack = { detailId = null })
+        return
+    }
+
+    PoolList(
+        snapshot = snapshot,
+        actions = PoolListActions(
+            onCreate = { creating = true },
+            onOpen = { detailId = it.id },
+            onSettings = { settings = it },
+        ),
+    )
+    PoolDialogs(
+        ctx = ctx,
+        scope = scope,
+        creating = creating,
+        settings = settings,
+        renaming = renaming,
+        editing = editing,
+        deleting = deleting,
+        onCreating = { creating = it },
+        onSettingsChange = { settings = it },
+        onRenaming = { renaming = it },
+        onEditing = { editing = it },
+        onDeleting = { deleting = it },
+    )
+}
+
+/** 列表上的三个入口：新建、进池、开设置，打包传入避免四参数签名。 */
+private class PoolListActions(
+    val onCreate: () -> Unit,
+    val onOpen: (StockPool) -> Unit,
+    val onSettings: (StockPool) -> Unit,
+)
+
+@Composable
+private fun PoolList(snapshot: ManageSnapshot, actions: PoolListActions) {
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         SectionHeader(
             "股票池",
-            "股票池全部由你自建；添加股票支持名称/代码搜索，并按价格、总市值、行业筛选。" +
-                "定时同步只为「保留本地数据」打开的池抓分时",
+            "点池名进池内管股票；右侧「设置」改名、调开关或删除。定时同步只为「保留本地数据」打开的池抓分时",
         )
         if (snapshot.pools.isEmpty()) {
             Text(
-                text = "还没有股票池。先点下面「新建股票池」建一个，再用池内的「搜索添加」按条件挑股。",
-                fontSize = 12.sp,
+                text = "还没有股票池。先点下面「新建股票池」建一个，再进池内用「搜索添加」按条件挑股。",
+                fontSize = CARD_COUNT_FONT.sp,
                 color = StockColors.SubText,
             )
         }
         snapshot.pools.forEach { pool ->
             PoolRow(
                 pool = pool,
-                actions = PoolActions(
-                    onAdd = { adding = pool },
-                    onRename = { renaming = pool },
-                    onSymbols = { editing = pool },
-                    onDelete = { deleting = pool },
-                    onKeepLocalData = { keep -> ctx.run(scope) { ctx.repository.setPoolLocalData(pool.id, keep) } },
-                ),
+                actions = PoolRowActions(onOpen = { actions.onOpen(pool) }, onSettings = { actions.onSettings(pool) }),
             )
         }
-        Button(onClick = { creating = true }) { Text("新建股票池") }
+        Button(onClick = actions.onCreate) { Text("新建股票池") }
     }
+}
 
+@Composable
+private fun PoolRow(pool: StockPool, actions: PoolRowActions) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = StockColors.Card),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = CARD_PADDING.dp, vertical = CARD_PADDING.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f).clickable(onClick = actions.onOpen),
+                verticalArrangement = Arrangement.spacedBy(ROW_GAP.dp),
+            ) {
+                Text(
+                    text = pool.name + if (pool.builtIn) "  · 内置" else "",
+                    fontSize = CARD_TITLE_FONT.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = StockColors.Text,
+                )
+                Text(
+                    text = "共 ${pool.symbols.size} 只",
+                    fontSize = CARD_COUNT_FONT.sp,
+                    color = StockColors.SubText,
+                )
+            }
+            TextButton(onClick = actions.onSettings) { Text("设置", fontSize = CARD_COUNT_FONT.sp) }
+        }
+    }
+}
+
+/** 池列表上的几个弹窗：新建、设置、改名、编辑代码、删除，集中挂载避免状态散在各处。 */
+@Suppress("LongParameterList") // 五个弹窗开关 + 五个写入回调，拆开只会把同一份状态拆成多层
+@Composable
+private fun PoolDialogs(
+    ctx: ManagerContext,
+    scope: CoroutineScope,
+    creating: Boolean,
+    settings: StockPool?,
+    renaming: StockPool?,
+    editing: StockPool?,
+    deleting: StockPool?,
+    onCreating: (Boolean) -> Unit,
+    onSettingsChange: (StockPool?) -> Unit,
+    onRenaming: (StockPool?) -> Unit,
+    onEditing: (StockPool?) -> Unit,
+    onDeleting: (StockPool?) -> Unit,
+) {
+    PoolSetupDialogs(
+        ctx = ctx,
+        scope = scope,
+        creating = creating,
+        renaming = renaming,
+        onCreating = onCreating,
+        onRenaming = onRenaming,
+    )
+    PoolSettingsHost(
+        ctx = ctx,
+        scope = scope,
+        settings = settings,
+        targets = SettingsTargets(
+            rename = onRenaming,
+            editSymbols = onEditing,
+            delete = onDeleting,
+            dismiss = { onSettingsChange(null) },
+        ),
+    )
+    PoolEditDialogs(
+        ctx = ctx,
+        scope = scope,
+        editing = editing,
+        deleting = deleting,
+        onEditing = onEditing,
+        onDeleting = onDeleting,
+    )
+}
+
+/** 设置弹窗里点了要输入的动作，先把设置弹窗关掉再开目标弹窗，交给宿主处理。 */
+private class SettingsTargets(
+    val rename: (StockPool?) -> Unit,
+    val editSymbols: (StockPool?) -> Unit,
+    val delete: (StockPool?) -> Unit,
+    val dismiss: () -> Unit,
+)
+
+@Suppress("LongParameterList") // 设置弹窗宿主：上下文、作用域、当前池、四个动作，都是必需输入
+@Composable
+private fun PoolSettingsHost(
+    ctx: ManagerContext,
+    scope: CoroutineScope,
+    settings: StockPool?,
+    targets: SettingsTargets,
+) {
+    val pool = settings ?: return
+    val onDismiss = targets.dismiss
+    PoolSettingsDialog(
+        pool = pool,
+        onRename = { onDismiss(); targets.rename(pool) },
+        onEditSymbols = { onDismiss(); targets.editSymbols(pool) },
+        onDelete = { onDismiss(); targets.delete(pool) },
+        onKeepLocalData = { keep ->
+            onDismiss()
+            ctx.run(scope) { ctx.repository.setPoolLocalData(pool.id, keep) }
+        },
+        onDismiss = onDismiss,
+    )
+}
+
+@Suppress("LongParameterList") // 建池与改名两个弹窗，共用同一份写盘入口
+@Composable
+private fun PoolSetupDialogs(
+    ctx: ManagerContext,
+    scope: CoroutineScope,
+    creating: Boolean,
+    renaming: StockPool?,
+    onCreating: (Boolean) -> Unit,
+    onRenaming: (StockPool?) -> Unit,
+) {
     if (creating) {
         PoolDialog(
             title = "新建股票池",
             draft = PoolDraft("", PoolKind.CUSTOM, ""),
             onConfirm = { draft ->
-                creating = false
+                onCreating(false)
                 ctx.run(scope) { ctx.repository.createPool(draft.name, draft.kind, draft.symbols) }
             },
-            onDismiss = { creating = false },
+            onDismiss = { onCreating(false) },
         )
     }
     renaming?.let { pool ->
         TextInputDialog(
             spec = InputSpec("重命名股票池", pool.name, "新名称"),
             onConfirm = { name ->
-                renaming = null
+                onRenaming(null)
                 ctx.run(scope) { ctx.repository.renamePool(pool.id, name) }
             },
-            onDismiss = { renaming = null },
+            onDismiss = { onRenaming(null) },
         )
     }
+}
+
+@Suppress("LongParameterList") // 编辑代码与删除两个弹窗，共用同一份写盘入口
+@Composable
+private fun PoolEditDialogs(
+    ctx: ManagerContext,
+    scope: CoroutineScope,
+    editing: StockPool?,
+    deleting: StockPool?,
+    onEditing: (StockPool?) -> Unit,
+    onDeleting: (StockPool?) -> Unit,
+) {
     editing?.let { pool ->
         TextInputDialog(
             spec = InputSpec("编辑代码", pool.symbols.joinToString(", "), "逗号或换行分隔", multiline = true),
             onConfirm = { codes ->
-                editing = null
+                onEditing(null)
                 ctx.run(scope) { ctx.repository.setPoolSymbols(pool.id, codes) }
             },
-            onDismiss = { editing = null },
+            onDismiss = { onEditing(null) },
         )
     }
     deleting?.let { pool ->
@@ -117,50 +286,71 @@ fun PoolTab(ctx: ManagerContext, snapshot: ManageSnapshot) {
             message = "将删除「${pool.name}」（${pool.symbols.size} 只）。此操作不可撤销，确定吗？",
             confirmLabel = "删除",
             onConfirm = {
-                deleting = null
+                onDeleting(null)
                 ctx.run(scope) { ctx.repository.deletePool(pool.id) }
             },
-            onDismiss = { deleting = null },
-        )
-    }
-    adding?.let { pool ->
-        PoolAddDialog(
-            ctx = ctx,
-            pool = pool,
-            onDismiss = { adding = null },
+            onDismiss = { onDeleting(null) },
         )
     }
 }
 
+/**
+ * 池设置弹窗：改名、编辑代码、保留本地数据、删除。
+ *
+ * 保留本地数据在弹窗里直接切（一次点完即生效），改名与编辑代码需要输入，
+ * 点开后先关本弹窗再打开输入框——避免两个 AlertDialog 叠在一起抢焦点。
+ */
+@Suppress("LongParameterList") // 池配置弹窗：池 + 四个动作 + 关闭，是同一件事的六种输入
 @Composable
-private fun PoolRow(pool: StockPool, actions: PoolActions) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(pool.name + if (pool.builtIn) "  · 内置" else "", fontSize = 14.sp)
-            Text("${pool.kind.label()} · 共 ${pool.symbols.size} 只", fontSize = 11.sp, fontFamily = FontFamily.Monospace)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("保留本地数据", fontSize = 12.sp)
-                    Text(
-                        if (pool.keepLocalData) "定时同步本池分时并入库存档" else "不同步分时，库里已有分时会被清掉",
-                        fontSize = 10.sp,
-                        color = StockColors.SubText,
-                    )
-                }
-                Switch(
-                    checked = pool.keepLocalData,
-                    onCheckedChange = actions.onKeepLocalData,
-                )
+fun PoolSettingsDialog(
+    pool: StockPool,
+    onRename: () -> Unit,
+    onEditSymbols: () -> Unit,
+    onDelete: () -> Unit,
+    onKeepLocalData: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("「${pool.name}」设置") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("共 ${pool.symbols.size} 只", fontSize = CARD_COUNT_FONT.sp, color = StockColors.SubText)
+                SettingsAction("改名", "当前：${pool.name}", onRename)
+                SettingsAction("编辑代码", "逗号或换行分隔，整体替换", onEditSymbols)
+                KeepLocalDataRow(pool.keepLocalData, onKeepLocalData)
+                SettingsAction("删除股票池", "删除后池内代码一并移除", onDelete, danger = true)
             }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TextButton(onClick = actions.onAdd) { Text("搜索添加") }
-                TextButton(onClick = actions.onRename) { Text("改名") }
-                TextButton(onClick = actions.onSymbols) { Text("编辑代码") }
-                TextButton(onClick = actions.onDelete) { Text("删除") }
-            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
+    )
+}
+
+@Suppress("LongParameterList") // 一行动作：标题、副标题、点击、是否危险色，正好四样
+@Composable
+private fun SettingsAction(title: String, subtitle: String, onClick: () -> Unit, danger: Boolean = false) {
+    Column(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp),
+    ) {
+        Text(title, fontSize = CARD_TITLE_FONT.sp, color = if (danger) StockColors.Accent else StockColors.Text)
+        Text(subtitle, fontSize = CARD_COUNT_FONT.sp, color = StockColors.SubText)
+    }
+}
+
+@Composable
+private fun KeepLocalDataRow(keep: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text("保留本地数据", fontSize = CARD_TITLE_FONT.sp, color = StockColors.Text)
+            Text(
+                if (keep) "定时同步本池分时并入库存档" else "不同步分时，库里已有分时会被清掉",
+                fontSize = CARD_COUNT_FONT.sp,
+                color = StockColors.SubText,
+            )
         }
+        Switch(checked = keep, onCheckedChange = onChange)
     }
 }

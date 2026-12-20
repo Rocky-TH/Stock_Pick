@@ -34,6 +34,10 @@ import com.stockpick.app.strategy.StrategyRunner
 import com.stockpick.app.strategy.StrategyScreen
 import com.stockpick.app.sync.MarketSyncService
 import com.stockpick.app.sync.SyncScheduler
+import com.stockpick.app.update.UpdateDeps
+import com.stockpick.app.update.UpdateManager
+import com.stockpick.app.update.UpdateScreen
+import com.stockpick.app.update.UpdateSettingsStore
 import com.stockpick.app.ui.BottomBar
 import com.stockpick.app.ui.BottomTab
 import com.stockpick.app.ui.DEFAULT_WATCHLIST
@@ -138,6 +142,10 @@ class MainActivity : ComponentActivity() {
         var page by remember { mutableStateOf(0) }
         var managerTab by remember { mutableStateOf<ManageTab?>(null) }
         var inspecting by remember { mutableStateOf(false) }
+        var updating by remember { mutableStateOf(false) }
+        val updateDeps = remember {
+            UpdateDeps(UpdateManager(applicationContext), UpdateSettingsStore(applicationContext))
+        }
         var lastRun by remember { mutableStateOf<RunRecord?>(null) }
         val deps = remember { QuoteDeps(sourceRouter, stockUniverse, klineSource, details) }
         val tabs = remember { listOf(BottomTab("行情"), BottomTab("选股"), BottomTab("持仓"), BottomTab("我的")) }
@@ -156,6 +164,7 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxSize(),
                     )
                     inspecting -> InspectPage(onBack = { inspecting = false })
+                    updating -> UpdateScreen(deps = updateDeps, onBack = { updating = false })
                     page == 0 -> QuoteBoard(deps, watchlist, holdings)
                     page == 1 -> StrategyScreen(runner, history, Modifier.fillMaxSize(), details)
                     page == 2 -> HoldingsScreen(holdingDeps, Modifier.fillMaxSize())
@@ -168,13 +177,23 @@ class MainActivity : ComponentActivity() {
                                 onHoldings = { page = 2 },
                                 onManager = { tab -> managerTab = tab },
                             onInspect = { inspecting = true },
+                            onUpdate = { updating = true },
                             ),
                         ),
                     )
                 }
             }
             HorizontalDivider(color = StockColors.Divider, thickness = OUTER_DIVIDER.dp)
-            BottomBar(tabs = tabs, selected = page, onSelect = { page = it; managerTab = null; inspecting = false })
+            BottomBar(
+                tabs = tabs,
+                selected = page,
+                onSelect = {
+                    page = it
+                    managerTab = null
+                    inspecting = false
+                    updating = false
+                },
+            )
         }
     }
 

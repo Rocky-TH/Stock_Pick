@@ -19,6 +19,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +59,7 @@ class ManagerRoute(
 fun ManagerScreen(route: ManagerRoute, modifier: Modifier = Modifier) {
     val ctx = route.ctx
     val snapshot by ctx.repository.state.collectAsState()
+    val scope = rememberCoroutineScope()
     var tab by remember(route.initialTab) { mutableStateOf(route.initialTab) }
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
@@ -99,7 +101,7 @@ fun ManagerScreen(route: ManagerRoute, modifier: Modifier = Modifier) {
             Box(modifier = Modifier.fillMaxSize()) {
                 when (tab) {
                     ManageTab.SOURCE -> SourceTab(bound, snapshot)
-                    ManageTab.POOL -> PoolTab(bound, snapshot)
+                    ManageTab.POOL -> PoolTab(bound, snapshot, scope)
                     ManageTab.STRATEGY -> StrategyTab(bound, snapshot)
                     ManageTab.CACHE -> CacheTab(bound)
                 }
