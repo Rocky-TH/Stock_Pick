@@ -6,11 +6,11 @@ A 股选股 Android App：接入行情平台获取准实时数据，用可配置
 
 ## 当前状态
 
-- 阶段：**M16 股票池交互重整与应用内覆盖升级已交付**（池卡片只留「池名 + 共 N 只」，改名/编辑代码/保留本地数据/删除收进设置弹窗，点池名进池内成分管理页；修复多选添加静默失败；新增 `:domain:update` 与本应用内「检查 → 下载 → 摘要校验 → 系统覆盖安装」通道，升级不丢配置）
+- 阶段：**M17 升级通道可用性已交付**（M16 完成池页交互重整与覆盖升级后，M17 补上「清单地址可内置」与「冷启动静默检查」：构建期可用 `-Pstockpick.updateManifestUrl=` 注入默认地址，冷启动每 24 小时最多查一次，只在有新版本时于「我的 → 软件升级」红字提示，不下载、不弹窗、失败静默）
 - 代码：`gradle :app:assembleDebug test detekt`、`gradle :app:lintRelease` 与 `gradle :app:assembleRelease` 在 JDK 17 + Android SDK 35 环境实跑通过
-- 安装包：`dist/StockPick-1.1.0-release.apk`（7.88 MB / 8,261,268 B，v2 + v3 签名，zipalign 通过）
-- 测试：289 条单元测试全绿（38 个测试类）；系统用例 71 条（有效 70 条、废弃 1 条）全部通过，报告见 `tests/system/reports/STR-20261220-01-M16.md`
-- 文档：场景功能描述 v2.5、开发规范、8 份功能块详细设计、M1/M2/M3A/M3B/M4/M5/M6/M7/M8/M9/M10/M11/M12/M13/M14/M15/M16 设计文档均已完成
+- 安装包：`dist/StockPick-1.2.0-release.apk`（8.26 MB / 8,262,240 B，v2 + v3 签名，zipalign 通过，默认清单地址为空）
+- 测试：296 条单元测试全绿（39 个测试类）；系统用例 72 条（有效 71 条、废弃 1 条）全部通过，报告见 `tests/system/reports/STR-20261220-02-M17.md`
+- 文档：场景功能描述 v2.5、开发规范、8 份功能块详细设计、M1/M2/M3A/M3B/M4/M5/M6/M7/M8/M9/M10/M11/M12/M13/M14/M15/M16/M17 设计文档均已完成
 
 ## 构建前置条件
 
@@ -65,6 +65,7 @@ $apk = "dist\StockPick-1.1.0-release.apk"
 
 5. 换版本时先改 `app/build.gradle.kts` 的 `versionCode` / `versionName`，**并删掉 `app/build/outputs/apk/release/*.apk` 再构建**——只改版本号时 Gradle 会把打包判为 UP-TO-DATE，留下旧 versionCode 的包。
 6. 覆盖升级要求「同包名 + 同签名 + versionCode 不小于当前」，装上后 `firstInstallTime` 不变、`/data/data/com.stockpick.app` 保留；换签名或改包名只能卸载重装，配置会一起丢。
+7. 想把升级清单地址内置进包：`gradle :app:assembleRelease -Pstockpick.updateManifestUrl=https://你的域名/update.json`。不传这个参数时默认地址为空——装上去不填地址就不会发起任何检查。
 
 `signing.properties` 或 keystore 缺失时 Gradle 自动跳过签名配置，`assembleDebug` 不受影响，`assembleRelease` 会产出未签名包。
 
@@ -389,6 +390,26 @@ gradle :domain:strategy:backtest -PbacktestArgs="--grid --start 2026-11-02 --end
 
 ![覆盖升级后首屏：版本 1.1.1，自选与持仓完整](docs/preview-m16-upgraded-home.png)
 
+## 升级默认地址与启动静默检查速览（M17）
+
+- **地址两层**：用户填在 SharedPreferences 的优先；没填过就用构建期内置的 `DEFAULT_MANIFEST_URL`（`gradle :app:assembleRelease -Pstockpick.updateManifestUrl=https://…/update.json`）。交付包不传这个参数，默认地址为空——装上去不填地址就完全不联网。
+- **启动静默检查**：冷启动 `LaunchedEffect` 跑一次，节流规则抽成纯 JVM 的 `AutoCheckPolicy`：开关开着、有地址、距上次 ≥24 小时才发请求；时钟回拨按「已过期」处理，宁可多查一次也不会因为时间倒退永久不查。
+- **三条克制**：只拉清单不下载、不弹窗（结果只落在「我的 → 软件升级」一行红字）、失败静默且不写检查时间（下次启动再试）。
+- **升级页三处变化**：有默认地址时多一行「默认地址 …」+「恢复默认」；新增「启动时自动检查」开关与「上次检查：MM-dd HH:mm / 尚未检查」；手动点「检查更新」也会刷新节流时间。
+- **实机证据**：演示包（默认地址指向本机源）首次冷启动时服务端日志出现 `GET /update.json 200`，进「我的」页显示红字「发现新版本 1.3.0 (6)，点开查看」；24 小时内再启动日志无新增；关掉开关后即使清空 `last_check_at` 也不请求，重新打开又恢复请求。
+- **顺带修掉两个 M16 遗留**：`PackageInfo#getLongVersionCode` 需 API 28（minSdk 26，Android 8.x 会 `NoSuchMethodError`）已改为按版本分支；M16 报告里的「lint 0 errors」不成立，实为 3 个 `NewApi`，已修并在 M17 报告里更正。
+- **质量门**：39 个测试类 / 296 条用例 0 失败，detekt 通过，lintRelease 0 errors / 6 warnings（均存量）；交付包 `dist/StockPick-1.2.0-release.apk`（8,262,240 B）。
+
+![我的页：发现新版本提示（红字）](docs/preview-m17-profile-badge.png)
+
+![升级页：默认地址回填与自动检查开关](docs/preview-m17-update-default.png)
+
+![手动检查仍可用：发现新版本 1.3.0 (6)](docs/preview-m17-update-check.png)
+
+![关闭自动检查后的开关状态](docs/preview-m17-autocheck-off.png)
+
+![交付包（默认地址为空）的升级页](docs/preview-m17-release-update.png)
+
 ## 文档
 
 | 文档 | 路径 |
@@ -422,9 +443,10 @@ gradle :domain:strategy:backtest -PbacktestArgs="--grid --start 2026-11-02 --end
 | M14 设计 | `docs/design/DS-20261216-01-M14策略参数输入框与并行提示.md` |
 | M15 设计 | `docs/design/DS-20261219-01-M15应用图标与通用安装包.md` |
 | M16 设计 | `docs/design/DS-20261220-01-M16股票池交互重整与覆盖升级.md` |
-| 界面截图 | `docs/preview-m16-pool-list.png`（池卡片极简）<br>`docs/preview-m16-pool-settings.png`（池设置弹窗）<br>`docs/preview-m16-pool-detail.png`（池内页）<br>`docs/preview-m16-add-new.png`（多选添加提示）<br>`docs/preview-m16-update-page.png`（升级页）<br>`docs/preview-m16-update-found.png`（发现新版本）<br>`docs/preview-m16-update-downloaded.png`（下载并校验摘要）<br>`docs/preview-m16-system-installer.png`（系统「更新此应用」确认）<br>`docs/preview-m16-upgraded-home.png`（覆盖升级后数据完整）<br>`docs/preview-m15-icon-1024.png`（应用图标方版）<br>`docs/preview-m15-icon-round-1024.png`（应用图标圆版）<br>`docs/preview-m15-launcher.png`（应用抽屉实机）<br>`docs/preview-m15-release-home.png`（release 包行情页）<br>`docs/preview-home-quote.png`（自选行情）<br>`docs/preview-quote-detail.png`（行情 K 线详情）<br>`docs/preview-pick-list.png`（选股结果）<br>`docs/preview-pick-detail.png`（个股详情）<br>`docs/preview-pick-only.png`（只看入选）<br>`docs/preview-market-debug.png`（行情自检）<br>`docs/preview-manage-source.png`（数据源页）<br>`docs/preview-manage-pool.png`（股票池）<br>`docs/preview-manage-strategy.png`（策略）<br>`docs/preview-market-custom.png`（自定义源接管报价）<br>`docs/preview-manage-source-json.png`（JSON 协议源）<br>`docs/preview-manage-cookie.png`（雪球凭证）<br>`docs/preview-manage-confirm.png`（删除确认） |
+| M17 设计 | `docs/design/DS-20261220-02-M17内置默认地址与启动静默检查.md` |
+| 界面截图 | `docs/preview-m17-profile-badge.png`（我的页「发现新版本」提示）<br>`docs/preview-m17-update-default.png`（默认地址回填与自动检查开关）<br>`docs/preview-m17-update-check.png`（手动检查发现新版本）<br>`docs/preview-m17-autocheck-off.png`（关闭自动检查）<br>`docs/preview-m17-release-update.png`（交付包升级页，地址为空）<br>`docs/preview-m16-pool-list.png`（池卡片极简）<br>`docs/preview-m16-pool-settings.png`（池设置弹窗）<br>`docs/preview-m16-pool-detail.png`（池内页）<br>`docs/preview-m16-add-new.png`（多选添加提示）<br>`docs/preview-m16-update-page.png`（升级页）<br>`docs/preview-m16-update-found.png`（发现新版本）<br>`docs/preview-m16-update-downloaded.png`（下载并校验摘要）<br>`docs/preview-m16-system-installer.png`（系统「更新此应用」确认）<br>`docs/preview-m16-upgraded-home.png`（覆盖升级后数据完整）<br>`docs/preview-m15-icon-1024.png`（应用图标方版）<br>`docs/preview-m15-icon-round-1024.png`（应用图标圆版）<br>`docs/preview-m15-launcher.png`（应用抽屉实机）<br>`docs/preview-m15-release-home.png`（release 包行情页）<br>`docs/preview-home-quote.png`（自选行情）<br>`docs/preview-quote-detail.png`（行情 K 线详情）<br>`docs/preview-pick-list.png`（选股结果）<br>`docs/preview-pick-detail.png`（个股详情）<br>`docs/preview-pick-only.png`（只看入选）<br>`docs/preview-market-debug.png`（行情自检）<br>`docs/preview-manage-source.png`（数据源页）<br>`docs/preview-manage-pool.png`（股票池）<br>`docs/preview-manage-strategy.png`（策略）<br>`docs/preview-market-custom.png`（自定义源接管报价）<br>`docs/preview-manage-source-json.png`（JSON 协议源）<br>`docs/preview-manage-cookie.png`（雪球凭证）<br>`docs/preview-manage-confirm.png`（删除确认） |
 | 系统测试用例库 | `tests/system/cases/INDEX.md` |
-| 系统测试报告 | `tests/system/reports/STR-20261220-01-M16.md`（M16）<br>`tests/system/reports/STR-20261219-01-M15.md`（M15）<br>`tests/system/reports/STR-20261216-01-M14.md`（M14）<br>`tests/system/reports/STR-20261206-01-M13.md`（M13）<br>`tests/system/reports/STR-20261205-03-M12.md`（M12）<br>`tests/system/reports/STR-20261205-02-M11.md`（M11）<br>`tests/system/reports/STR-20261205-01-M10.md`（M10）<br>`tests/system/reports/STR-20261203-01-M9.md`（M9）<br>`tests/system/reports/STR-20261202-02-M8.md`（M8）<br>`tests/system/reports/STR-20261202-01-M7.md`（M7）<br>`tests/system/reports/STR-20261201-01-M6.md`（M6）<br>`tests/system/reports/STR-20261130-01-M5.md`（M5）<br>`tests/system/reports/STR-20261129-01-M4.md`（M4）<br>`tests/system/reports/STR-20261127-02-M3B.md`（M3B）<br>`tests/system/reports/STR-20261127-01-M3A.md`（M3A）<br>`tests/system/reports/STR-20261125-01-M2R.md`（M2 修订）<br>`tests/system/reports/STR-20261123-01-M2.md`（M2）<br>`tests/system/reports/STR-20261121-01-M1.md`（M1） |
+| 系统测试报告 | `tests/system/reports/STR-20261220-02-M17.md`（M17）<br>`tests/system/reports/STR-20261220-01-M16.md`（M16）<br>`tests/system/reports/STR-20261219-01-M15.md`（M15）<br>`tests/system/reports/STR-20261216-01-M14.md`（M14）<br>`tests/system/reports/STR-20261206-01-M13.md`（M13）<br>`tests/system/reports/STR-20261205-03-M12.md`（M12）<br>`tests/system/reports/STR-20261205-02-M11.md`（M11）<br>`tests/system/reports/STR-20261205-01-M10.md`（M10）<br>`tests/system/reports/STR-20261203-01-M9.md`（M9）<br>`tests/system/reports/STR-20261202-02-M8.md`（M8）<br>`tests/system/reports/STR-20261202-01-M7.md`（M7）<br>`tests/system/reports/STR-20261201-01-M6.md`（M6）<br>`tests/system/reports/STR-20261130-01-M5.md`（M5）<br>`tests/system/reports/STR-20261129-01-M4.md`（M4）<br>`tests/system/reports/STR-20261127-02-M3B.md`（M3B）<br>`tests/system/reports/STR-20261127-01-M3A.md`（M3A）<br>`tests/system/reports/STR-20261125-01-M2R.md`（M2 修订）<br>`tests/system/reports/STR-20261123-01-M2.md`（M2）<br>`tests/system/reports/STR-20261121-01-M1.md`（M1） |
 
 ## 下一步
 

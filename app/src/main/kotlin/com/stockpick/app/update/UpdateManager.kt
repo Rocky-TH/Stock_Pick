@@ -57,8 +57,8 @@ class UpdateManager(private val context: Context) {
 
     val currentVersionName: String get() = BuildConfig.VERSION_NAME
 
-    fun canInstallPackages(): Boolean =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) packageManager.canRequestPackageInstalls() else true
+    /** minSdk 26 起就能直接问系统「本应用有没有装应用的权限」。 */
+    fun canInstallPackages(): Boolean = packageManager.canRequestPackageInstalls()
 
     /** 去系统设置开「安装未知应用」；用户从设置返回后再点安装即可。 */
     fun unknownSourceIntent(): Intent = Intent(
@@ -100,21 +100,31 @@ class UpdateManager(private val context: Context) {
             ?: return ApkInspection("", 0, "", null, listOf("这个文件不是可解析的 APK"))
         val pkg = info.packageName.orEmpty()
         val signature = signaturesOf(info).firstOrNull()?.let(::digestOf)
+        val apkCode = versionCodeOf(info)
         val problems = buildList {
             if (pkg != context.packageName) add("包名是 $pkg，本机是 ${context.packageName}")
             if (signature == null || signature != currentSignature()) add("签名与本机不一致，只能卸载后重装")
-            if (info.longVersionCode < currentVersionCode) {
-                add("版本号 ${info.longVersionCode} 低于已装的 $currentVersionCode")
+            if (apkCode < currentVersionCode) {
+                add("版本号 $apkCode 低于已装的 $currentVersionCode")
             }
         }
         return ApkInspection(
             packageName = pkg,
-            versionCode = info.longVersionCode.toInt(),
+            versionCode = apkCode.toInt(),
             versionName = info.versionName.orEmpty(),
             signature = signature,
             problems = problems,
         )
     }
+
+    /** `longVersionCode` 要 API 28，而 minSdk 是 26：Android 8.x 上退回旧字段，避免 NoSuchMethodError。 */
+    private fun versionCodeOf(info: PackageInfo): Long =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.longVersionCode
+        } else {
+            @Suppress("DEPRECATION")
+            info.versionCode.toLong()
+        }
 
     /** 拉起系统安装器：同签名同包名时它是"升级"，不是"安装"。 */
     fun install(file: File): Outcome<Unit> = runCatching {

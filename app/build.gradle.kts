@@ -27,8 +27,15 @@ android {
         applicationId = "com.stockpick.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.1.0"
+        versionCode = 5
+        versionName = "1.2.0"
+        // 升级清单的内置默认地址：自建分发时用 -Pstockpick.updateManifestUrl=... 传，缺省留空，
+        // 这样发布包里不写死任何内网/临时地址，用户仍可在「软件升级」页自己填。
+        val defaultManifestUrl = (project.findProperty("stockpick.updateManifestUrl") as String?)
+            .orEmpty()
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+        buildConfigField("String", "DEFAULT_MANIFEST_URL", "\"$defaultManifestUrl\"")
     }
 
     signingConfigs {

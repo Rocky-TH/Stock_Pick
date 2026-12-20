@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions") // 升级页按「六张卡 + 检查/下载/安装/导入」聚合，拆文件只会让状态传递更绕
+
 package com.stockpick.app.update
 
 import android.net.Uri
@@ -17,6 +19,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -40,6 +43,9 @@ import com.stockpick.domain.update.policy.UpdateVerdict
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.io.File
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 private const val TITLE_FONT = 15
 private const val ROW_FONT = 13
@@ -54,7 +60,9 @@ class UpdateDeps(val manager: UpdateManager, val settings: UpdateSettingsStore)
 
 /** 升级页的可变状态：清单、判定、下载进度、待装包与体检结果。 */
 private class UpdateState(deps: UpdateDeps) {
-    var url by mutableStateOf(deps.settings.manifestUrl())
+    var url by mutableStateOf(deps.settings.effectiveUrl())
+    var autoCheck by mutableStateOf(deps.settings.autoCheckEnabled())
+    var lastCheckAt by mutableStateOf(deps.settings.lastCheckAt())
     var checking by mutableStateOf(false)
     var latest by mutableStateOf<UpdateManifest?>(null)
     var verdict by mutableStateOf<UpdateVerdict?>(null)
@@ -91,8 +99,10 @@ fun UpdateScreen(deps: UpdateDeps, onBack: () -> Unit) {
             VersionCard(deps.manager)
             ManifestCard(
                 state = state,
+                settings = deps.settings,
                 onCheck = { check(deps, state, scope) },
             )
+            AutoCheckCard(state, deps.settings)
             StatusCard(state)
             ResultCard(state, onDownload = { download(deps, state, scope) }, onInstall = { install(deps, state) })
             LocalApkCard(state, onPick = { picker.launch(arrayOf(APK_MIME)) }, onInstall = { install(deps, state) })
@@ -133,7 +143,7 @@ private fun VersionCard(manager: UpdateManager) {
 }
 
 @Composable
-private fun ManifestCard(state: UpdateState, onCheck: () -> Unit) {
+private fun ManifestCard(state: UpdateState, settings: UpdateSettingsStore, onCheck: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -149,6 +159,9 @@ private fun ManifestCard(state: UpdateState, onCheck: () -> Unit) {
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
+        if (settings.hasDefaultUrl()) {
+            DefaultUrlRow(state, settings)
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(onClick = onCheck, enabled = !state.checking) {
                 Text(if (state.checking) "检查中…" else "检查更新")
@@ -161,6 +174,71 @@ private fun ManifestCard(state: UpdateState, onCheck: () -> Unit) {
         }
     }
 }
+
+/** 内置了默认地址时给一条回退通路：改了又改错了不用手抄回来。 */
+@Composable
+private fun DefaultUrlRow(state: UpdateState, settings: UpdateSettingsStore) {
+    val default = settings.defaultUrl()
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "默认地址 $default",
+            fontSize = NOTE_FONT.sp,
+            color = StockColors.SubText,
+            modifier = Modifier.weight(1f),
+        )
+        if (state.url.trim() != default) {
+            TextButton(onClick = { state.url = default }) { Text("恢复默认") }
+        }
+    }
+}
+
+/** 启动时自动检查：开关 + 节流口径 + 上次检查时间，三样都在这一张卡里说清。 */
+@Composable
+private fun AutoCheckCard(state: UpdateState, settings: UpdateSettingsStore) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(StockColors.Card, RoundedCornerShape(CARD_CORNER.dp))
+            .padding(CARD_PADDING.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("启动时自动检查", fontSize = ROW_FONT.sp, fontWeight = FontWeight.Medium, color = StockColors.Text)
+                Text(
+                    "每 24 小时最多查一次清单；只在发现新版本时在「我的」页提示，不自动下载。",
+                    fontSize = NOTE_FONT.sp,
+                    color = StockColors.SubText,
+                )
+            }
+            Switch(
+                checked = state.autoCheck,
+                onCheckedChange = {
+                    state.autoCheck = it
+                    settings.setAutoCheckEnabled(it)
+                },
+            )
+        }
+        Text("上次检查：${formatCheckedAt(state.lastCheckAt)}", fontSize = NOTE_FONT.sp, color = StockColors.SubText)
+    }
+}
+
+private fun formatCheckedAt(millis: Long): String =
+    if (millis <= 0L) {
+        "尚未检查"
+    } else {
+        DateTimeFormatter.ofPattern("MM-dd HH:mm")
+            .withZone(ZoneId.systemDefault())
+            .format(Instant.ofEpochMilli(millis))
+    }
 
 @Composable
 private fun StatusCard(state: UpdateState) {
@@ -338,6 +416,10 @@ private fun check(deps: UpdateDeps, state: UpdateState, scope: CoroutineScope) {
                 }
                 UpdatePolicy.minSdkBlockedReason(result.data.minSdk, android.os.Build.VERSION.SDK_INT)
                     ?.let { state.error = it }
+                // 手动查一次也算「检查过」，静默检查的 24 小时节流从这一刻起算
+                val checkedAt = System.currentTimeMillis()
+                deps.settings.markChecked(checkedAt)
+                state.lastCheckAt = checkedAt
             }
             is Outcome.Failure -> state.error = "检查失败：${result.error}"
         }

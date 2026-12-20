@@ -34,6 +34,7 @@ import com.stockpick.app.strategy.StrategyRunner
 import com.stockpick.app.strategy.StrategyScreen
 import com.stockpick.app.sync.MarketSyncService
 import com.stockpick.app.sync.SyncScheduler
+import com.stockpick.app.update.AutoUpdateChecker
 import com.stockpick.app.update.UpdateDeps
 import com.stockpick.app.update.UpdateManager
 import com.stockpick.app.update.UpdateScreen
@@ -146,6 +147,12 @@ class MainActivity : ComponentActivity() {
         val updateDeps = remember {
             UpdateDeps(UpdateManager(applicationContext), UpdateSettingsStore(applicationContext))
         }
+        // 启动时静默查一次清单：只在「有更高版本」时回结果，「我的」页据此多一行提示
+        val autoChecker = remember { AutoUpdateChecker(updateDeps.manager, updateDeps.settings) }
+        var updateBadge by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(autoChecker) {
+            updateBadge = autoChecker.check()?.let { "${it.versionName} (${it.versionCode})" }
+        }
         var lastRun by remember { mutableStateOf<RunRecord?>(null) }
         val deps = remember { QuoteDeps(sourceRouter, stockUniverse, klineSource, details) }
         val tabs = remember { listOf(BottomTab("行情"), BottomTab("选股"), BottomTab("持仓"), BottomTab("我的")) }
@@ -176,9 +183,10 @@ class MainActivity : ComponentActivity() {
                             actions = ProfileActions(
                                 onHoldings = { page = 2 },
                                 onManager = { tab -> managerTab = tab },
-                            onInspect = { inspecting = true },
-                            onUpdate = { updating = true },
+                                onInspect = { inspecting = true },
+                                onUpdate = { updating = true },
                             ),
+                            updateBadge = updateBadge,
                         ),
                     )
                 }

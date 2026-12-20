@@ -123,3 +123,29 @@
   last_run: 2026-12-20
   last_result: 通过
   evidence: tests/system/reports/STR-20261220-01-M16.md 第 4 节、docs/preview-m16-update-downloaded.png、docs/preview-m16-upgraded-home.png
+
+- id: STC-BLD-007
+  title: 内置默认清单地址与启动静默检查（24 小时节流、开关可控）
+  requirement: REQ-20261220-04
+  scenario: S-01
+  priority: P0
+  preconditions:
+    - 演示包用 -Pstockpick.updateManifestUrl 指定本机清单地址构建
+    - 交付包不传该参数，默认地址为空
+    - 本机静态源可访问，能记录 GET 日志
+  steps:
+    - 装演示包冷启动，看服务端日志与「我的 → 软件升级」行文案
+    - 进升级页核对清单地址预填、默认地址行、自动检查开关与上次检查时间
+    - force-stop 后重启，确认 24 小时内不再请求
+    - 关闭自动检查并把 last_check_at 清空后重启，确认不请求
+    - 重新打开开关并清空 last_check_at 后重启，确认请求并写入检查时间
+    - 装交付包（清偏好后）启动，确认地址为空且不发起请求
+  expected:
+    - 演示包首次冷启动产生一次 GET，清单版本更高时「我的」页显示「发现新版本 X (Y)，点开查看」
+    - 升级页地址预填为默认值，出现「默认地址 …」行，开关默认打开，上次检查显示为首次检查时间
+    - 24 小时内重启不产生新请求；开关关闭时不请求；开关打开且无检查记录时请求一次并落盘 last_check_at
+    - 交付包地址为空、无默认地址行、启动不请求
+  automated: false
+  last_run: 2026-12-20
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261220-02-M17.md 第 3 节、docs/preview-m17-profile-badge.png、docs/preview-m17-update-default.png、docs/preview-m17-release-update.png

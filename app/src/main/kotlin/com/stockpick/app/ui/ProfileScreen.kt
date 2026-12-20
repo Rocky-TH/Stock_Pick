@@ -43,8 +43,12 @@ internal class ProfileActions(
     val onUpdate: () -> Unit,
 )
 
-/** 页面选项：是否 debug 包、以及各入口回调。 */
-internal class ProfileOptions(val debug: Boolean, val actions: ProfileActions)
+/** 页面选项：是否 debug 包、各入口回调，以及启动静默检查发现的新版本。 */
+internal class ProfileOptions(
+    val debug: Boolean,
+    val actions: ProfileActions,
+    val updateBadge: String? = null,
+)
 
 /** 个人中心：一眼看清"几个池、几笔仓、几条策略、几个源"，再点进各管理页。 */
 @Composable
@@ -111,7 +115,13 @@ private fun MenuSection(snapshot: ManageSnapshot, options: ProfileOptions) {
         MenuRow("股票池", "自建股票池，支持搜索与条件筛选添加", { options.actions.onManager(ManageTab.POOL) })
         MenuRow("策略参数", "选股 / 条件筛选 / 打分权重 / 买入 / 卖出", { options.actions.onManager(ManageTab.STRATEGY) })
         MenuRow("交易缓存", "日线落盘，策略离线也能跑整池", { options.actions.onManager(ManageTab.CACHE) })
-        MenuRow("软件升级", "覆盖安装新版本，池、策略与本地库保留", options.actions.onUpdate)
+        val badge = options.updateBadge
+        MenuRow(
+            title = "软件升级",
+            subtitle = badge?.let { "发现新版本 $it，点开查看" } ?: "覆盖安装新版本，池、策略与本地库保留",
+            onClick = options.actions.onUpdate,
+            highlight = badge != null,
+        )
         if (options.debug) MenuRow("行情自检", "选源结果、各源分数与报价明细", options.actions.onInspect)
         Text(
             text = "持仓 ${snapshot.holdings.size} 笔 · 策略 ${snapshot.strategies.size} 条 · 池 ${snapshot.pools.size} 个",
@@ -173,8 +183,9 @@ private fun LastRunCard(lastRun: RunRecord?) {
     )
 }
 
+@Suppress("LongParameterList") // 标题 + 副标题 + 点击 + 是否高亮，四个都是行本身的属性
 @Composable
-private fun MenuRow(title: String, subtitle: String, onClick: () -> Unit) {
+private fun MenuRow(title: String, subtitle: String, onClick: () -> Unit, highlight: Boolean = false) {
     Row(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -182,7 +193,11 @@ private fun MenuRow(title: String, subtitle: String, onClick: () -> Unit) {
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(title, color = StockColors.Text, fontSize = ROW_TITLE_FONT.sp)
-            Text(subtitle, color = StockColors.SubText, fontSize = LABEL_FONT.sp)
+            Text(
+                text = subtitle,
+                color = if (highlight) StockColors.Accent else StockColors.SubText,
+                fontSize = LABEL_FONT.sp,
+            )
         }
         Text("›", color = StockColors.SubText, fontSize = 16.sp)
     }
