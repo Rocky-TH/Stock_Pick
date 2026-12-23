@@ -556,3 +556,27 @@
   last_run: 2026-12-20
   last_result: 通过
   evidence: tests/system/reports/STR-20261220-01-M16.md 第 3.1 节、docs/preview-m16-add-new.png、docs/preview-m16-remove-one.png
+
+- id: STC-MGT-029
+  title: 管理中心紧凑排版与详情折叠（含「我的」最近运行即时刷新）
+  requirement: REQ-20261223-01
+  scenario: S-04
+  priority: P1
+  preconditions:
+    - 已配置 5~6 个数据源、11 条策略、1 个股票池
+    - 刚在选股页跑过一次策略
+  steps:
+    - 进「我的 → 数据源」，确认一屏能看到模式行与全部数据源
+    - 点任一源「▾ 详情」，确认展开源 ID/协议/先验；再点「▴ 收起」
+    - 进「策略」页，确认分类行与策略卡为「▾ 参数 · 摘要」形态
+    - 进「缓存」页，确认统计为紧凑行且长口径在「▾ 说明」里
+    - 跑完策略后切回「我的」，看「最近运行」卡片
+  expected:
+    - 一屏可见 5 个以上数据源；详情默认收起
+    - 策略一屏可见 4 条以上；参数摘要只显示前两项，展开看全文
+    - 缓存页 6 项统计一屏放下，说明默认收起
+    - 「最近运行」显示刚跑那次的时间、池名与入选数（不再是「还没有运行记录」）
+  automated: false
+  last_run: 2026-12-23
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261223-01-M18.md 第 4.4~4.5 节、docs/preview-m18-manage-source.png、docs/preview-m18-manage-strategy.png、docs/preview-m18-manage-cache.png、docs/preview-m18-profile-lastrun.png

@@ -32,10 +32,10 @@ import com.stockpick.domain.manage.model.PoolKind
 import com.stockpick.domain.manage.model.StockPool
 import kotlinx.coroutines.CoroutineScope
 
-private const val CARD_TITLE_FONT = 15
-private const val CARD_COUNT_FONT = 12
-private const val CARD_PADDING = 14
-private const val ROW_GAP = 2
+private const val CARD_TITLE_FONT = 13
+private const val CARD_COUNT_FONT = 11
+private const val CARD_PADDING = 10
+private const val ROW_GAP = 1
 
 /** 池卡片上的两个入口：点名称进池内页，点右侧「设置」开弹窗。 */
 private class PoolRowActions(val onOpen: () -> Unit, val onSettings: () -> Unit)
@@ -96,11 +96,11 @@ private class PoolListActions(
 private fun PoolList(snapshot: ManageSnapshot, actions: PoolListActions) {
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         SectionHeader(
             "股票池",
-            "点池名进池内管股票；右侧「设置」改名、调开关或删除。定时同步只为「保留本地数据」打开的池抓分时",
+            "点池名进池管股票；右侧「设置」改名/调开关/删除。定时分时只为「保留本地数据」打开的池抓",
         )
         if (snapshot.pools.isEmpty()) {
             Text(
@@ -145,7 +145,7 @@ private fun PoolRow(pool: StockPool, actions: PoolRowActions) {
                     color = StockColors.SubText,
                 )
             }
-            TextButton(onClick = actions.onSettings) { Text("设置", fontSize = CARD_COUNT_FONT.sp) }
+            SmallAction("设置 ▸") { actions.onSettings() }
         }
     }
 }

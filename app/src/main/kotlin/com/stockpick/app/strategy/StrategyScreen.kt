@@ -15,11 +15,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.stockpick.core.common.AppError
 import com.stockpick.app.detail.MarketDetailRepository
+import com.stockpick.core.common.AppError
 import com.stockpick.core.common.Outcome
 import com.stockpick.core.designsystem.StockColors
+import com.stockpick.core.model.Quote
 import com.stockpick.domain.manage.model.StockPool
+import com.stockpick.domain.market.paging.QuotePagingPolicy
+import com.stockpick.domain.market.router.SourceRouter
+import com.stockpick.domain.market.spi.UniverseEntry
 import com.stockpick.domain.strategy.model.DailyBar
 import com.stockpick.domain.strategy.model.StrategyResult
 import kotlinx.coroutines.CoroutineScope
@@ -31,11 +35,15 @@ enum class ResultSort(val label: String) {
     CHANGE("涨幅"),
 }
 
+/** 池预览最多列这么多行：再长就翻进池内页看，避免把运行结果挤出屏幕。 */
+internal const val PREVIEW_ROWS = 8
+
 /** 选股页的全部可变状态；不引 ViewModel，页面重建时随 remember 一起销毁。 */
-@Suppress("TooManyFunctions") // 页面状态：选择项、开关、运行、对比、行可见性都挂在这一个状态类上
+@Suppress("TooManyFunctions") // 页面状态：选择项、开关、运行、池预览、折叠状态都挂在这一个状态类上
 class StrategyUiState(
     private val runner: StrategyRunner,
     private val history: RunHistoryStore,
+    private val router: SourceRouter? = null,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     var pools by mutableStateOf<List<StockPool>>(emptyList())
@@ -67,14 +75,42 @@ class StrategyUiState(
     var offline by mutableStateOf(false)
         private set
 
+    /** 备注：运行结果的详细信息默认收起，点「详情」才展开。 */
+    var showDetails by mutableStateOf(false)
+        private set
+
+    /** 池内股票预览：前几只 + 现价/涨跌，以及这个池上次跑的结果。 */
+    var preview by mutableStateOf<List<UniverseEntry>>(emptyList())
+        private set
+    var previewQuotes by mutableStateOf<Map<String, Quote>>(emptyMap())
+        private set
+    var previewTotal by mutableStateOf(0)
+        private set
+    var previewNote by mutableStateOf<String?>(null)
+        private set
+    var lastForPool by mutableStateOf<RunRecord?>(null)
+        private set
+    var previewOpen by mutableStateOf(true)
+        private set
+    var lastRunOpen by mutableStateOf(false)
+        private set
+
     suspend fun load() {
         previous = history.load()
         pools = runner.pools()
         if (selectedPoolId == null) selectedPoolId = pools.firstOrNull()?.id
+        loadPoolContext()
     }
 
-    fun selectPool(id: String) {
-        if (!running) selectedPoolId = id
+    fun selectPool(id: String, scope: CoroutineScope) {
+        if (running || id == selectedPoolId) return
+        selectedPoolId = id
+        // 换池就清掉上一个池的结果，避免"看着 A 池的结果以为在跑 B 池"
+        report = null
+        diff = null
+        error = null
+        showDetails = false
+        scope.launch { loadPoolContext() }
     }
 
     fun selectLimit(value: Int) {
@@ -94,6 +130,18 @@ class StrategyUiState(
         if (!running) offline = !offline
     }
 
+    fun toggleDetails() {
+        showDetails = !showDetails
+    }
+
+    fun togglePreview() {
+        previewOpen = !previewOpen
+    }
+
+    fun toggleLastRun() {
+        lastRunOpen = !lastRunOpen
+    }
+
     fun openDetail(result: StrategyResult) {
         detail = result
     }
@@ -111,6 +159,7 @@ class StrategyUiState(
         error = null
         report = null
         diff = null
+        showDetails = false
         done = 0
         total = 0
         scope.launch {
@@ -122,7 +171,7 @@ class StrategyUiState(
                 is Outcome.Success -> {
                     report = outcome.data
                     diff = RunHistoryStore.diff(previous, outcome.data.results.filter { it.passed }.map { it.code })
-                    saveRecord(outcome.data)
+                    saveRecord(outcome.data, poolId)
                 }
                 is Outcome.Failure -> error = outcome.error.readable()
             }
@@ -130,7 +179,7 @@ class StrategyUiState(
         }
     }
 
-    private suspend fun saveRecord(report: RunReport) {
+    private suspend fun saveRecord(report: RunReport, poolId: String) {
         val record = RunRecord(
             ranAt = clock(),
             poolName = report.poolName,
@@ -139,9 +188,46 @@ class StrategyUiState(
             elapsedMs = report.elapsedMs,
             rulesText = report.rulesText,
             codes = report.results.filter { it.passed }.map { it.code }.take(MAX_HISTORY_CODES),
+            poolId = poolId,
         )
         history.save(record)
         previous = record
+        lastForPool = record
+    }
+
+    /**
+     * 读池内成分 + 报价 + 该池上次运行记录。
+     *
+     * 报价只取前 [PREVIEW_ROWS] 只（一批请求内），不让"选一下池"变成一次全池行情风暴。
+     */
+    private suspend fun loadPoolContext() {
+        val pool = pools.firstOrNull { it.id == selectedPoolId }
+        if (pool == null) {
+            preview = emptyList()
+            previewQuotes = emptyMap()
+            previewTotal = 0
+            lastForPool = null
+            return
+        }
+        previewNote = null
+        lastForPool = history.loadFor(pool.id)
+        lastRunOpen = false
+        val entries = runCatching { runner.resolveEntries(pool) }.getOrDefault(emptyList())
+        previewTotal = entries.size
+        preview = entries.take(PREVIEW_ROWS)
+        previewQuotes = quotesOf(preview.map { it.symbol })
+    }
+
+    /** 预览报价：按 50 一批取，取不到就只显示代码与名称，不让预览拖垮页面。 */
+    private suspend fun quotesOf(codes: List<String>): Map<String, Quote> {
+        val source = router ?: return emptyMap()
+        if (codes.isEmpty()) return emptyMap()
+        val quotes = mutableListOf<Quote>()
+        QuotePagingPolicy.chunks(codes).forEach { part ->
+            val outcome = runCatching { source.quotes(part) }.getOrNull()
+            if (outcome is Outcome.Success) quotes += outcome.data.quotes
+        }
+        return quotes.associateBy { it.code }
     }
 
     /** 进度条用确定比例，避免"文字 36% 但条子只有一小段"的错觉。 */
@@ -190,36 +276,38 @@ internal const val FULL_POOL = 0
 internal const val MAX_ROWS = 300
 private const val MAX_HISTORY_CODES = 800
 
-@Suppress("LongParameterList") // 运行器 + 历史 + 布局 + 详情取数，都是页面直接用的门面
+@Suppress("LongParameterList") // 运行器 + 历史 + 布局 + 详情取数 + 报价路由，都是页面直接用的门面
 @Composable
 fun StrategyScreen(
     runner: StrategyRunner,
     history: RunHistoryStore,
     modifier: Modifier = Modifier,
     details: MarketDetailRepository? = null,
+    router: SourceRouter? = null,
 ) {
-    val state = remember(runner, history) { StrategyUiState(runner, history) }
+    val state = remember(runner, history, router) { StrategyUiState(runner, history, router) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { state.load() }
 
     Column(modifier = modifier.fillMaxSize().background(StockColors.Background)) {
-        StrategyToolbar(state, onRun = { state.start(scope) })
-        StrategySummary(state)
+        StrategyToolbar(state, onRun = { state.start(scope) }, onSelectPool = { state.selectPool(it, scope) })
+        PoolPreviewCard(state, onRun = { state.start(scope) })
+        StrategySummary(state, onToggleDetails = state::toggleDetails)
         StrategyHeaderRow(state)
         if (state.running) {
             Text(
                 text = progressText(state),
                 color = StockColors.SubText,
-                fontSize = 12.sp,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                fontSize = 11.sp,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
             )
         }
         state.error?.let {
             Text(
                 text = it,
                 color = StockColors.Accent,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                fontSize = 12.sp,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
             )
         }
         StrategyResultList(state)
@@ -227,11 +315,11 @@ fun StrategyScreen(
 
     state.detail?.let {
         StrategyDetailDialog(
-                        it,
-                        onDismiss = state::closeDetail,
-                        barsOf = state::barsOf,
-                        details = details,
-                    )
+            it,
+            onDismiss = state::closeDetail,
+            barsOf = state::barsOf,
+            details = details,
+        )
     }
 }
 

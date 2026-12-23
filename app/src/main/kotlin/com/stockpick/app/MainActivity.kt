@@ -15,6 +15,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -41,15 +42,16 @@ import com.stockpick.app.update.UpdateScreen
 import com.stockpick.app.update.UpdateSettingsStore
 import com.stockpick.app.ui.BottomBar
 import com.stockpick.app.ui.BottomTab
-import com.stockpick.app.ui.DEFAULT_WATCHLIST
 import com.stockpick.app.ui.IndexBar
 import com.stockpick.app.ui.ProfileActions
 import com.stockpick.app.ui.ProfileScreen
 import com.stockpick.app.ui.QuoteBoard
+import com.stockpick.app.ui.QuoteBoardInput
+import com.stockpick.app.ui.QuoteScopeState
 import com.stockpick.app.ui.QuoteDeps
+import com.stockpick.app.ui.SCOPE_ALL
 import com.stockpick.core.designsystem.StockColors
 import com.stockpick.core.designsystem.StockPickTheme
-import com.stockpick.domain.manage.model.PoolKind
 import com.stockpick.domain.manage.repository.ManageRepository
 import com.stockpick.domain.market.router.SourceRouter
 import com.stockpick.domain.market.spi.QuoteTransport
@@ -132,15 +134,12 @@ class MainActivity : ComponentActivity() {
         val runner = remember { StrategyRunner(manageRepository, stockUniverse, klineSource, stockProfiles) }
         val holdingDeps = remember { HoldingDeps(manageRepository, sourceRouter, stockUniverse, klineSource, details) }
         val manageState by manageRepository.state.collectAsState()
-        val watchlist = remember(manageState.pools) {
-            manageState.pools.firstOrNull { it.kind == PoolKind.CUSTOM && it.symbols.isNotEmpty() }
-                ?.symbols
-                ?: DEFAULT_WATCHLIST
-        }
         val holdings = remember(manageState.holdings) {
             manageState.holdings.associate { it.symbol to it.costPrice }
         }
         var page by remember { mutableStateOf(0) }
+        // 行情页看哪个范围：全部A股 / 默认自选 / 某个股票池；切 tab 回来保持不变
+        var quoteScope by rememberSaveable { mutableStateOf(SCOPE_ALL) }
         var managerTab by remember { mutableStateOf<ManageTab?>(null) }
         var inspecting by remember { mutableStateOf(false) }
         var updating by remember { mutableStateOf(false) }
@@ -156,7 +155,10 @@ class MainActivity : ComponentActivity() {
         var lastRun by remember { mutableStateOf<RunRecord?>(null) }
         val deps = remember { QuoteDeps(sourceRouter, stockUniverse, klineSource, details) }
         val tabs = remember { listOf(BottomTab("行情"), BottomTab("选股"), BottomTab("持仓"), BottomTab("我的")) }
-        LaunchedEffect(history) { lastRun = history.load() }
+        // 每次回到「我的」重读一次，刚跑完的策略才有「最近运行」；跑完就切过来也是新值
+        LaunchedEffect(page) {
+            if (page == 3) lastRun = history.load()
+        }
 
         Column(modifier = Modifier.fillMaxSize().statusBarsPadding().background(StockColors.Background)) {
             IndexBar(sourceRouter)
@@ -172,8 +174,12 @@ class MainActivity : ComponentActivity() {
                     )
                     inspecting -> InspectPage(onBack = { inspecting = false })
                     updating -> UpdateScreen(deps = updateDeps, onBack = { updating = false })
-                    page == 0 -> QuoteBoard(deps, watchlist, holdings)
-                    page == 1 -> StrategyScreen(runner, history, Modifier.fillMaxSize(), details)
+                    page == 0 -> QuoteBoard(
+                        input = QuoteBoardInput(deps, manageState.pools),
+                        scope = QuoteScopeState(quoteScope) { quoteScope = it },
+                        holdings = holdings,
+                    )
+                    page == 1 -> StrategyScreen(runner, history, Modifier.fillMaxSize(), details, sourceRouter)
                     page == 2 -> HoldingsScreen(holdingDeps, Modifier.fillMaxSize())
                     else -> ProfileScreen(
                         snapshot = manageState,

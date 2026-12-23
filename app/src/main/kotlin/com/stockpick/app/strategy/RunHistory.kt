@@ -18,6 +18,8 @@ data class RunRecord(
     val elapsedMs: Long,
     val rulesText: String,
     val codes: List<String>,
+    /** 归属股票池：选股页选中某个池时据此找回"这个池上次跑的结果"。老存档没有此字段，按空串处理。 */
+    val poolId: String = "",
 )
 
 /** 与上次运行相比的入选变化。 */
@@ -26,12 +28,18 @@ data class RunDiff(val added: List<String>, val dropped: List<String>) {
 }
 
 /**
- * 最近一次运行存档：`files/strategy/last-run.json`。
+ * 运行存档：`files/strategy/last-run.json`（最近一次，给「我的」页）+
+ * `files/strategy/pool-runs.json`（按池各留一份，给选股页的池预览）。
  *
- * 用系统自带的 org.json，避免为一个几十字节的摘要给 App 模块再加一套序列化依赖；
+ * 为什么拆两个文件：最近一次是全局口径，按池是分池口径，混在一个文件里
+ * 每次都要整表解析；分开后「我的」页只读几十字节的小文件。
+ *
+ * 用系统自带的 org.json，避免为一个摘要给 App 模块再加一套序列化依赖；
  * 坏文件按"无历史"处理，不影响跑策略。
  */
 class RunHistoryStore(private val file: File) {
+    private val poolFile = File(file.parentFile, POOL_FILE_NAME)
+
     suspend fun load(): RunRecord? = withContext(Dispatchers.IO) {
         runCatching {
             if (!file.isFile) return@runCatching null
@@ -39,14 +47,44 @@ class RunHistoryStore(private val file: File) {
         }.getOrNull()
     }
 
+    /** 某个池上次跑的结果；没跑过返回 null。 */
+    suspend fun loadFor(poolId: String): RunRecord? = withContext(Dispatchers.IO) {
+        if (poolId.isBlank()) return@withContext null
+        runCatching {
+            if (!poolFile.isFile) return@runCatching null
+            val all = JSONObject(poolFile.readText())
+            all.optJSONObject(poolId)?.let(::toRecord)
+        }.getOrNull()
+    }
+
+    /** 一次写入两份：最近一次 + 该池的记录（按时间保留最近 [MAX_POOLS] 个池）。 */
     suspend fun save(record: RunRecord) = withContext(Dispatchers.IO) {
         runCatching {
-            val parent = file.parentFile ?: return@runCatching
-            parent.mkdirs()
-            val tmp = File(parent, "${file.name}.tmp")
-            tmp.writeText(toJson(record).toString())
-            moveAtomically(tmp, file)
+            write(file, toJson(record).toString())
+            val all = readPoolMap()
+            if (record.poolId.isNotBlank()) all.put(record.poolId, toJson(record))
+            write(poolFile, prune(all).toString())
         }
+    }
+
+    private fun readPoolMap(): JSONObject = runCatching {
+        if (poolFile.isFile) JSONObject(poolFile.readText()) else JSONObject()
+    }.getOrDefault(JSONObject())
+
+    /** 池记录按运行时间倒序只留前 [MAX_POOLS] 个，避免长期使用后文件无限长。 */
+    private fun prune(all: JSONObject): JSONObject {
+        val keys = all.keys().asSequence().toList()
+        if (keys.size <= MAX_POOLS) return all
+        val kept = keys.sortedByDescending { all.optJSONObject(it)?.optLong("ranAt") ?: 0L }.take(MAX_POOLS)
+        return JSONObject().apply { kept.forEach { key -> all.optJSONObject(key)?.let { put(key, it) } } }
+    }
+
+    private fun write(target: File, text: String) {
+        val parent = target.parentFile ?: return
+        parent.mkdirs()
+        val tmp = File(parent, "${target.name}.tmp")
+        tmp.writeText(text)
+        moveAtomically(tmp, target)
     }
 
     private fun toRecord(json: JSONObject): RunRecord = RunRecord(
@@ -57,6 +95,7 @@ class RunHistoryStore(private val file: File) {
         elapsedMs = json.optLong("elapsedMs"),
         rulesText = json.optString("rulesText"),
         codes = json.optJSONArray("codes").toStringList(),
+        poolId = json.optString("poolId"),
     )
 
     private fun JSONArray?.toStringList(): List<String> {
@@ -72,6 +111,7 @@ class RunHistoryStore(private val file: File) {
         put("elapsedMs", record.elapsedMs)
         put("rulesText", record.rulesText)
         put("codes", JSONArray(record.codes))
+        put("poolId", record.poolId)
     }
 
     private fun moveAtomically(source: File, target: File) {
@@ -85,7 +125,9 @@ class RunHistoryStore(private val file: File) {
 
     companion object {
         const val FILE_NAME = "last-run.json"
+        const val POOL_FILE_NAME = "pool-runs.json"
         const val DIR = "strategy"
+        const val MAX_POOLS = 20
 
         fun diff(previous: RunRecord?, current: List<String>): RunDiff? {
             if (previous == null) return null

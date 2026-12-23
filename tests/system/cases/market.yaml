@@ -199,3 +199,27 @@
   last_run: 2026-12-05
   last_result: 通过
   evidence: docs/preview-m12-detail-nopool.png、docs/preview-m12-detail-persist.png
+
+- id: STC-MKT-011
+  title: 行情页范围选择与分批加载（全部A股 / 默认自选 / 各股票池）
+  requirement: REQ-20261223-01
+  scenario: S-02
+  priority: P0
+  preconditions:
+    - 已建自建池 MyPool（10 只），本地库有全市场清单
+    - 数据源可用（腾讯行情为首选）
+  steps:
+    - 进「行情」页，默认范围应为「全部A股」，记下表头只数与已出数量
+    - 下滑到底部，确认自动补下一批并出现「已显示 X / Y 只」
+    - 点「MyPool」chip，确认表头变成池名、只数为 10、刷新周期 15s
+    - 点「默认自选」chip，确认恢复为内置 10 只
+    - 断网后切范围，确认出现「报价取不到：点上方「重试」…」并可点「重试」
+  expected:
+    - 全部A股首屏 200 只（4 批 × 50），表头显示「共 N 只 · 已出 200 · 60s 刷新」
+    - 滚动触底补批，已出数量随之增长；池范围一次全量、15s 刷新
+    - 池内持仓股带「持」标记与成本浮亏行；列表按涨跌幅倒序
+    - 断网时有明确失败文案与重试入口，不留空白列表
+  automated: false
+  last_run: 2026-12-23
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261223-01-M18.md 第 4.1 节、docs/preview-m18-quotes-all.png、docs/preview-m18-quotes-pool.png

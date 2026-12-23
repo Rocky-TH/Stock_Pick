@@ -6,11 +6,11 @@ A 股选股 Android App：接入行情平台获取准实时数据，用可配置
 
 ## 当前状态
 
-- 阶段：**M17 升级通道可用性已交付**（M16 完成池页交互重整与覆盖升级后，M17 补上「清单地址可内置」与「冷启动静默检查」：构建期可用 `-Pstockpick.updateManifestUrl=` 注入默认地址，冷启动每 24 小时最多查一次，只在有新版本时于「我的 → 软件升级」红字提示，不下载、不弹窗、失败静默）
+- 阶段：**M18 界面紧凑与行情范围选择已交付**（行情页顶部可选「全部A股 / 默认自选 / 各股票池」，全部A股按 50 一批、首屏 200 只、滚动续加载；选股页顶部两行标签压到 22dp，选池即预览池内股票与上次结果；运行结果与管理中心详细口径默认收起、点击展开）
 - 代码：`gradle :app:assembleDebug test detekt`、`gradle :app:lintRelease` 与 `gradle :app:assembleRelease` 在 JDK 17 + Android SDK 35 环境实跑通过
-- 安装包：`dist/StockPick-1.2.0-release.apk`（8.26 MB / 8,262,240 B，v2 + v3 签名，zipalign 通过，默认清单地址为空）
-- 测试：296 条单元测试全绿（39 个测试类）；系统用例 72 条（有效 71 条、废弃 1 条）全部通过，报告见 `tests/system/reports/STR-20261220-02-M17.md`
-- 文档：场景功能描述 v2.5、开发规范、8 份功能块详细设计、M1/M2/M3A/M3B/M4/M5/M6/M7/M8/M9/M10/M11/M12/M13/M14/M15/M16/M17 设计文档均已完成
+- 安装包：`dist/StockPick-1.3.0-release.apk`（8.31 MB / 8,311,392 B，v2 + v3 签名，zipalign 通过，默认清单地址为空）
+- 测试：305 条单元测试全绿（40 个测试类）；系统用例 76 条（有效 75 条、废弃 1 条）全部通过，报告见 `tests/system/reports/STR-20261223-01-M18.md`
+- 文档：场景功能描述 v2.5、开发规范、8 份功能块详细设计、M1/M2/M3A/M3B/M4/M5/M6/M7/M8/M9/M10/M11/M12/M13/M14/M15/M16/M17/M18 设计文档均已完成
 
 ## 构建前置条件
 
@@ -410,6 +410,36 @@ gradle :domain:strategy:backtest -PbacktestArgs="--grid --start 2026-11-02 --end
 
 ![交付包（默认地址为空）的升级页](docs/preview-m17-release-update.png)
 
+## 行情范围选择与界面紧凑速览（M18）
+
+- **行情页可选范围**：顶部三个以上 chip——「全部A股」「默认自选」+ 每个股票池。以前只接一个池或内置 10 只，所以永远「显示不全」。
+- **全部A股怎么刷**：报价接口单次上限 50 个代码，因此首屏铺 4 批（200 只），滚到列表底部附近自动补下一批；刷新周期 60s 且只刷已加载的前段。池范围一次全量、15s 刷新。分批窗口的纯计算抽到 `:domain:market` 的 `QuotePagingPolicy`，带 9 条单测。
+- **选股页两行标签**：自绘 22dp 的 `CompactChip`（替代 32dp 的 Material `FilterChip`），池 chip 一行、数量档位与「运行」按钮一行，顶部从约 90dp 压到约 56dp。
+- **选池即预览**：选中股票池后下方自动出现「池名 · 池内 N 只 · 上次 MM-dd HH:mm 入选 x/y」+ 前 8 只带现价与涨跌幅 + 「上次运行 x.xxxs ▸ 入选名单」。历史按池留存（`pool-runs.json`，最多 20 个池），换池会清空上一池结果再重载。
+- **结果只看概况**：默认两行——「入选 N / M 只 + 用时 + ▾ 详情」与一行概况（池名·范围·缓存命中/补抓·较上次）；规则全文、数据口径、名单变化点开才出现，节省一屏。
+- **管理中心同样收口**：数据源一行「名称 + 状态 + 开关 + ▾ 详情」，策略卡一行「开关 + ▾ 参数 · 摘要」，缓存统计压成 20dp 一行的紧凑行、长口径收进「▾ 说明」。
+- **顺带修两处**：「我的 → 最近运行」改为每次进入重读（此前启动读一次，跑完仍显示「还没有运行记录」）；行情与选股的空态、失败态都给了可操作文案与重试入口。
+- **质量门**：40 个测试类 / 305 条用例 0 失败，detekt 0 issues，lintRelease 0 errors / 6 warnings（均存量）；交付包 `dist/StockPick-1.3.0-release.apk`（8,311,392 B），1.2.0 覆盖升级后配置与数据库完整。
+
+![行情页：全部A股范围，首屏 200 只](docs/preview-m18-quotes-all.png)
+
+![行情页：切到自建池 MyPool，10 只带持仓标记](docs/preview-m18-quotes-pool.png)
+
+![选股页：池 chip 与数量档位两行，选池即预览](docs/preview-m18-strategy-pool.png)
+
+![运行结果：默认只显示概况与一行口径](docs/preview-m18-strategy-run.png)
+
+![点「详情」展开规则与数据口径](docs/preview-m18-strategy-details.png)
+
+![管理中心·数据源：一屏五个源，详情收起](docs/preview-m18-manage-source.png)
+
+![管理中心·策略：分类行 + 参数摘要](docs/preview-m18-manage-strategy.png)
+
+![管理中心·缓存：统计压缩成紧凑行](docs/preview-m18-manage-cache.png)
+
+![我的页：最近运行随最新一次运行刷新](docs/preview-m18-profile-lastrun.png)
+
+
 ## 文档
 
 | 文档 | 路径 |
@@ -444,9 +474,10 @@ gradle :domain:strategy:backtest -PbacktestArgs="--grid --start 2026-11-02 --end
 | M15 设计 | `docs/design/DS-20261219-01-M15应用图标与通用安装包.md` |
 | M16 设计 | `docs/design/DS-20261220-01-M16股票池交互重整与覆盖升级.md` |
 | M17 设计 | `docs/design/DS-20261220-02-M17内置默认地址与启动静默检查.md` |
-| 界面截图 | `docs/preview-m17-profile-badge.png`（我的页「发现新版本」提示）<br>`docs/preview-m17-update-default.png`（默认地址回填与自动检查开关）<br>`docs/preview-m17-update-check.png`（手动检查发现新版本）<br>`docs/preview-m17-autocheck-off.png`（关闭自动检查）<br>`docs/preview-m17-release-update.png`（交付包升级页，地址为空）<br>`docs/preview-m16-pool-list.png`（池卡片极简）<br>`docs/preview-m16-pool-settings.png`（池设置弹窗）<br>`docs/preview-m16-pool-detail.png`（池内页）<br>`docs/preview-m16-add-new.png`（多选添加提示）<br>`docs/preview-m16-update-page.png`（升级页）<br>`docs/preview-m16-update-found.png`（发现新版本）<br>`docs/preview-m16-update-downloaded.png`（下载并校验摘要）<br>`docs/preview-m16-system-installer.png`（系统「更新此应用」确认）<br>`docs/preview-m16-upgraded-home.png`（覆盖升级后数据完整）<br>`docs/preview-m15-icon-1024.png`（应用图标方版）<br>`docs/preview-m15-icon-round-1024.png`（应用图标圆版）<br>`docs/preview-m15-launcher.png`（应用抽屉实机）<br>`docs/preview-m15-release-home.png`（release 包行情页）<br>`docs/preview-home-quote.png`（自选行情）<br>`docs/preview-quote-detail.png`（行情 K 线详情）<br>`docs/preview-pick-list.png`（选股结果）<br>`docs/preview-pick-detail.png`（个股详情）<br>`docs/preview-pick-only.png`（只看入选）<br>`docs/preview-market-debug.png`（行情自检）<br>`docs/preview-manage-source.png`（数据源页）<br>`docs/preview-manage-pool.png`（股票池）<br>`docs/preview-manage-strategy.png`（策略）<br>`docs/preview-market-custom.png`（自定义源接管报价）<br>`docs/preview-manage-source-json.png`（JSON 协议源）<br>`docs/preview-manage-cookie.png`（雪球凭证）<br>`docs/preview-manage-confirm.png`（删除确认） |
+| M18 设计 | `docs/design/DS-20261223-01-M18-界面紧凑与行情范围选择.md` |
+| 界面截图 | `docs/preview-m18-quotes-all.png`（行情页全部A股首屏 200 只）<br>`docs/preview-m18-quotes-pool.png`（行情页切到自建池）<br>`docs/preview-m18-strategy-pool.png`（选股页紧凑标签与选池预览）<br>`docs/preview-m18-strategy-run.png`（运行结果默认概况）<br>`docs/preview-m18-strategy-details.png`（详情展开）<br>`docs/preview-m18-manage-source.png`（管理中心·数据源紧凑）<br>`docs/preview-m18-manage-strategy.png`（管理中心·策略折叠）<br>`docs/preview-m18-manage-cache.png`（管理中心·缓存紧凑统计）<br>`docs/preview-m18-profile-lastrun.png`（我的页最近运行即时刷新）<br>`docs/preview-m17-profile-badge.png`（我的页「发现新版本」提示）<br>`docs/preview-m17-update-default.png`（默认地址回填与自动检查开关）<br>`docs/preview-m17-update-check.png`（手动检查发现新版本）<br>`docs/preview-m17-autocheck-off.png`（关闭自动检查）<br>`docs/preview-m17-release-update.png`（交付包升级页，地址为空）<br>`docs/preview-m16-pool-list.png`（池卡片极简）<br>`docs/preview-m16-pool-settings.png`（池设置弹窗）<br>`docs/preview-m16-pool-detail.png`（池内页）<br>`docs/preview-m16-add-new.png`（多选添加提示）<br>`docs/preview-m16-update-page.png`（升级页）<br>`docs/preview-m16-update-found.png`（发现新版本）<br>`docs/preview-m16-update-downloaded.png`（下载并校验摘要）<br>`docs/preview-m16-system-installer.png`（系统「更新此应用」确认）<br>`docs/preview-m16-upgraded-home.png`（覆盖升级后数据完整）<br>`docs/preview-m15-icon-1024.png`（应用图标方版）<br>`docs/preview-m15-icon-round-1024.png`（应用图标圆版）<br>`docs/preview-m15-launcher.png`（应用抽屉实机）<br>`docs/preview-m15-release-home.png`（release 包行情页）<br>`docs/preview-home-quote.png`（自选行情）<br>`docs/preview-quote-detail.png`（行情 K 线详情）<br>`docs/preview-pick-list.png`（选股结果）<br>`docs/preview-pick-detail.png`（个股详情）<br>`docs/preview-pick-only.png`（只看入选）<br>`docs/preview-market-debug.png`（行情自检）<br>`docs/preview-manage-source.png`（数据源页）<br>`docs/preview-manage-pool.png`（股票池）<br>`docs/preview-manage-strategy.png`（策略）<br>`docs/preview-market-custom.png`（自定义源接管报价）<br>`docs/preview-manage-source-json.png`（JSON 协议源）<br>`docs/preview-manage-cookie.png`（雪球凭证）<br>`docs/preview-manage-confirm.png`（删除确认） |
 | 系统测试用例库 | `tests/system/cases/INDEX.md` |
-| 系统测试报告 | `tests/system/reports/STR-20261220-02-M17.md`（M17）<br>`tests/system/reports/STR-20261220-01-M16.md`（M16）<br>`tests/system/reports/STR-20261219-01-M15.md`（M15）<br>`tests/system/reports/STR-20261216-01-M14.md`（M14）<br>`tests/system/reports/STR-20261206-01-M13.md`（M13）<br>`tests/system/reports/STR-20261205-03-M12.md`（M12）<br>`tests/system/reports/STR-20261205-02-M11.md`（M11）<br>`tests/system/reports/STR-20261205-01-M10.md`（M10）<br>`tests/system/reports/STR-20261203-01-M9.md`（M9）<br>`tests/system/reports/STR-20261202-02-M8.md`（M8）<br>`tests/system/reports/STR-20261202-01-M7.md`（M7）<br>`tests/system/reports/STR-20261201-01-M6.md`（M6）<br>`tests/system/reports/STR-20261130-01-M5.md`（M5）<br>`tests/system/reports/STR-20261129-01-M4.md`（M4）<br>`tests/system/reports/STR-20261127-02-M3B.md`（M3B）<br>`tests/system/reports/STR-20261127-01-M3A.md`（M3A）<br>`tests/system/reports/STR-20261125-01-M2R.md`（M2 修订）<br>`tests/system/reports/STR-20261123-01-M2.md`（M2）<br>`tests/system/reports/STR-20261121-01-M1.md`（M1） |
+| 系统测试报告 | `tests/system/reports/STR-20261223-01-M18.md`（M18）<br>`tests/system/reports/STR-20261220-02-M17.md`（M17）<br>`tests/system/reports/STR-20261220-01-M16.md`（M16）<br>`tests/system/reports/STR-20261219-01-M15.md`（M15）<br>`tests/system/reports/STR-20261216-01-M14.md`（M14）<br>`tests/system/reports/STR-20261206-01-M13.md`（M13）<br>`tests/system/reports/STR-20261205-03-M12.md`（M12）<br>`tests/system/reports/STR-20261205-02-M11.md`（M11）<br>`tests/system/reports/STR-20261205-01-M10.md`（M10）<br>`tests/system/reports/STR-20261203-01-M9.md`（M9）<br>`tests/system/reports/STR-20261202-02-M8.md`（M8）<br>`tests/system/reports/STR-20261202-01-M7.md`（M7）<br>`tests/system/reports/STR-20261201-01-M6.md`（M6）<br>`tests/system/reports/STR-20261130-01-M5.md`（M5）<br>`tests/system/reports/STR-20261129-01-M4.md`（M4）<br>`tests/system/reports/STR-20261127-02-M3B.md`（M3B）<br>`tests/system/reports/STR-20261127-01-M3A.md`（M3A）<br>`tests/system/reports/STR-20261125-01-M2R.md`（M2 修订）<br>`tests/system/reports/STR-20261123-01-M2.md`（M2）<br>`tests/system/reports/STR-20261121-01-M1.md`（M1） |
 
 ## 下一步
 

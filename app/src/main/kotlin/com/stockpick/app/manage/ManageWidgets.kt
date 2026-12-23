@@ -1,9 +1,12 @@
 package com.stockpick.app.manage
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -14,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -31,6 +35,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stockpick.core.designsystem.StockColors
@@ -237,25 +242,6 @@ fun PoolKind.label(): String = when (this) {
     PoolKind.CUSTOM -> "自选代码"
 }
 
-/** 区块标题：左侧红竖条 + 标题 + 灰色说明，与行情页的分区保持一致。 */
-@Composable
-fun SectionHeader(title: String, subtitle: String? = null) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
-        Text(
-            text = " ",
-            modifier = Modifier
-                .size(width = 3.dp, height = 14.dp)
-                .clip(RoundedCornerShape(1.dp))
-                .background(StockColors.Accent),
-            fontSize = 1.sp,
-        )
-        Column(modifier = Modifier.padding(start = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, color = StockColors.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            subtitle?.let { Text(it, color = StockColors.SubText, fontSize = 11.sp) }
-        }
-    }
-}
-
 /** 策略行上的动作集合：开关、编辑、删除、在该分类下新增。 */
 class StrategyActions(
     val onToggle: (StrategyItem, Boolean) -> Unit,
@@ -264,50 +250,93 @@ class StrategyActions(
     val onAdd: () -> Unit,
 )
 
+/**
+ * 策略卡片：默认只一行「名称 + 启用开关」，参数摘要与编辑/删除收在「参数 ▾」后面。
+ *
+ * 一屏能看到更多条策略，判断"哪几条开着"不用逐张卡片读参数。
+ */
 @Composable
 fun StrategyCard(item: StrategyItem, actions: StrategyActions) {
+    var open by remember(item.id, item.params) { mutableStateOf(false) }
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = StockColors.Card),
+        colors = CardDefaults.cardColors(containerColor = StockColors.Card),
     ) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                text = item.name + if (item.builtIn) "  · 内置" else "",
-                color = StockColors.Text,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-            )
-            Text(
-                text = paramsToText(item.category, item.params).replace('\n', ' '),
-                color = StockColors.SubText,
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace,
-            )
-            RowActions(
-                enabled = item.enabled,
-                onToggle = { actions.onToggle(item, it) },
+        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
+            StrategyCardHead(item) { actions.onToggle(item, it) }
+            StrategyCardLine(
+                item = item,
+                open = open,
+                onToggleParams = { open = !open },
                 onEdit = { actions.onEdit(item) },
                 onDelete = { actions.onDelete(item) },
-                deletable = !item.builtIn,
             )
+            if (open) {
+                Text(
+                    text = paramsToText(item.category, item.params),
+                    color = StockColors.SubText,
+                    fontSize = MGT_NOTE_FONT.sp,
+                    fontFamily = FontFamily.Monospace,
+                    lineHeight = MGT_NOTE_LINE.sp,
+                )
+            }
         }
     }
 }
 
-@Suppress("LongParameterList") // 行内动作随策略/池字段一起传递，拆成对象反而更难读
+/** 卡片首行：名称 + 启用状态 + 开关。 */
 @Composable
-fun RowActions(
-    enabled: Boolean,
-    onToggle: (Boolean) -> Unit,
+private fun StrategyCardHead(item: StrategyItem, onToggle: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = item.name + if (item.builtIn) " · 内置" else "",
+            color = StockColors.Text,
+            fontSize = ROW_TITLE_FONT.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = if (item.enabled) "启用" else "停用",
+            color = if (item.enabled) StockColors.Accent else StockColors.SubText,
+            fontSize = MGT_NOTE_FONT.sp,
+        )
+        Switch(
+            checked = item.enabled,
+            onCheckedChange = onToggle,
+            modifier = Modifier.padding(start = 2.dp).heightIn(max = SWITCH_HEIGHT),
+        )
+    }
+}
+
+/** 卡片次行：参数折叠入口 + 两项摘要 + 编辑/删除。 */
+@Suppress("LongParameterList") // 策略项 + 三个动作，都是这一行直接要用的
+@Composable
+private fun StrategyCardLine(
+    item: StrategyItem,
+    open: Boolean,
+    onToggleParams: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
-    deletable: Boolean = true,
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Switch(checked = enabled, onCheckedChange = onToggle)
-        Text("启用", fontSize = 11.sp)
-        TextButton(onClick = onEdit) { Text("编辑") }
-        if (deletable) TextButton(onClick = onDelete) { Text("删除") }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = if (open) "▴ 参数" else "▾ 参数",
+            color = StockColors.Accent,
+            fontSize = MGT_NOTE_FONT.sp,
+            modifier = Modifier.clickable(onClick = onToggleParams).padding(vertical = 2.dp),
+        )
+        Text(
+            text = "  ·  ${paramsBrief(item.category, item.params)}",
+            color = StockColors.SubText,
+            fontSize = MGT_NOTE_FONT.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        SmallAction("编辑", onClick = onEdit)
+        if (!item.builtIn) SmallAction("删除", onClick = onDelete)
     }
 }
 
@@ -317,13 +346,20 @@ fun paramsToText(category: StrategyCategory, params: Map<String, String>): Strin
     return named.entries.joinToString("\n") { "${it.key}=${it.value}" }
 }
 
+/** 摘要一行：只取前两项，够判断"这条策略的核心阈值"。 */
+private fun paramsBrief(category: StrategyCategory, params: Map<String, String>): String {
+    val named = StrategyParamSchema.canonicalNames(category, params)
+    return named.entries.take(BRIEF_ITEMS).joinToString(" ") { "${it.key}=${it.value}" } +
+        if (named.size > BRIEF_ITEMS) " …" else ""
+}
+
 private const val MULTILINE_MIN = 3
+private const val BRIEF_ITEMS = 2
+private const val ROW_TITLE_FONT = 12
+private val SWITCH_HEIGHT = 32.dp
 
 /** 参数列表最多占这么高，再多就在弹窗里滚动，避免把确认按钮顶出屏幕。 */
 private val PARAM_AREA_MAX = 300.dp
 
 /** 左侧标签列宽：键名最长是「成交额下限(亿)」，再窄就换行了。 */
 private val PARAM_LABEL_WIDTH = 96.dp
-
-
-

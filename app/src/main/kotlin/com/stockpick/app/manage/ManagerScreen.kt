@@ -40,9 +40,9 @@ enum class ManageTab(val label: String) {
 
 /** 提示自动消失，避免"已保存"字样一直挂在页面上。 */
 private const val NOTICE_MILLIS = 4000L
-private const val TITLE_FONT = 15
-private const val TAB_FONT = 14
-private const val TAB_UNDERLINE_WIDTH = 24
+private const val TITLE_FONT = 14
+private const val TAB_FONT = 13
+private const val TAB_UNDERLINE_WIDTH = 20
 private const val TAB_UNDERLINE_HEIGHT = 2
 private const val THIN_DIVIDER = 0.5
 
@@ -88,14 +88,14 @@ fun ManagerScreen(route: ManagerRoute, modifier: Modifier = Modifier) {
         BackBar(route.onBack)
         TabStrip(tab) { tab = it }
         HorizontalDivider(color = StockColors.Divider, thickness = THIN_DIVIDER.dp)
-        Column(modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp)) {
-            error?.let { Text(it, fontSize = 12.sp, color = StockColors.Accent) }
+        Column(modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp)) {
+            error?.let { Text(it, fontSize = 11.sp, color = StockColors.Accent) }
             notice?.let {
                 Text(
                     text = it,
-                    fontSize = 12.sp,
+                    fontSize = 11.sp,
                     color = StockColors.Accent,
-                    modifier = Modifier.padding(bottom = 4.dp),
+                    modifier = Modifier.padding(bottom = 3.dp),
                 )
             }
             Box(modifier = Modifier.fillMaxSize()) {
@@ -110,20 +110,21 @@ fun ManagerScreen(route: ManagerRoute, modifier: Modifier = Modifier) {
     }
 }
 
+/** 返回条压到 6dp 内边距：管理页里内容才是主角，标题行只占一条窄带。 */
 @Composable
 private fun BackBar(onBack: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(StockColors.Card)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = "‹ 返回",
             color = StockColors.SubText,
             fontSize = TAB_FONT.sp,
-            modifier = Modifier.clickable(onClick = onBack).padding(end = 10.dp),
+            modifier = Modifier.clickable(onClick = onBack).padding(end = 8.dp),
         )
         Text("管理中心", color = StockColors.Text, fontSize = TITLE_FONT.sp, fontWeight = FontWeight.SemiBold)
     }
@@ -140,7 +141,7 @@ private fun TabStrip(selected: ManageTab, onSelect: (ManageTab) -> Unit) {
             val active = entry == selected
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.clickable { onSelect(entry) }.padding(horizontal = 16.dp, vertical = 10.dp),
+                modifier = Modifier.clickable { onSelect(entry) }.padding(horizontal = 14.dp, vertical = 5.dp),
             ) {
                 Text(
                     text = entry.label,
@@ -151,7 +152,7 @@ private fun TabStrip(selected: ManageTab, onSelect: (ManageTab) -> Unit) {
                 Text(
                     text = " ",
                     modifier = Modifier
-                        .padding(top = 4.dp)
+                        .padding(top = 2.dp)
                         .size(width = TAB_UNDERLINE_WIDTH.dp, height = TAB_UNDERLINE_HEIGHT.dp)
                         .clip(RoundedCornerShape(1.dp))
                         .background(if (active) StockColors.Accent else Color.Transparent),

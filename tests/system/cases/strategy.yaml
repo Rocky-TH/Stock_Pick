@@ -552,3 +552,47 @@
   last_run: 2026-12-16
   last_result: 通过
   evidence: tests/system/reports/STR-20261216-01-M14.md 第 4 节、docs/preview-m14-run.png、docs/preview-m14-hints.png
+
+- id: STC-STR-028
+  title: 选股页顶部紧凑与「选池即预览」（含按池历史）
+  requirement: REQ-20261223-01
+  scenario: S-03
+  priority: P0
+  preconditions:
+    - 已建自建池 MyPool（10 只）
+    - 该池尚未运行策略（或已有历史）
+  steps:
+    - 进「选股」页，确认池 chip 与「数量 + 运行」两行排布
+    - 点 MyPool，观察下方是否自动出现池内股票预览
+    - 点「运行」跑一次，观察预览标题与上次运行块的变化
+    - 切到另一个池再切回，确认预览与上次结果跟着换池刷新
+  expected:
+    - 池 chip 与数量档位为 22dp 紧凑片，两行合计约占 56dp
+    - 未跑过时标题为「池名 · 池内 N 只 · 还没跑过」，展开后前 8 只带现价与涨跌幅，超出显示「其余 N 只…」
+    - 跑完后标题变「上次 MM-dd HH:mm 入选 x/y」，块变「上次运行 x.xxxs · 入选 N 只 ▾ 入选名单」
+    - 换池清空上一池结果并重新加载预览，不残留旧数据
+  automated: false
+  last_run: 2026-12-23
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261223-01-M18.md 第 4.2 节、docs/preview-m18-strategy-pool.png、docs/preview-m18-strategy-run.png
+
+- id: STC-STR-029
+  title: 运行结果默认只显示概况，详情点击展开
+  requirement: REQ-20261223-01
+  scenario: S-03
+  priority: P0
+  preconditions:
+    - 已在某个股票池上跑过一次策略
+  steps:
+    - 看结果区首两行，确认只有「入选 N / M 只 + 用时 + ▾ 详情」与一行概况
+    - 点「▾ 详情」，确认展开规则与数据口径两段，入口变「▴ 详情」
+    - 再点「▴ 详情」确认收起
+    - 展开「全部结果 ▾」，确认逐只列表出现
+  expected:
+    - 默认不显示规则全文、失败分布、名单变化
+    - 概况一行含池名、范围、缓存命中/补抓、首次或较上次增减
+    - 展开/收起即时生效且不触发重新运行
+  automated: false
+  last_run: 2026-12-23
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261223-01-M18.md 第 4.3 节、docs/preview-m18-strategy-run.png、docs/preview-m18-strategy-details.png

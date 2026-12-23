@@ -2,6 +2,7 @@ package com.stockpick.app.manage
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -15,9 +16,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.stockpick.core.designsystem.StockColors
 import com.stockpick.domain.manage.model.ManageSnapshot
 import com.stockpick.domain.manage.model.StrategyCategory
 import com.stockpick.domain.manage.model.StrategyItem
@@ -34,11 +38,11 @@ fun StrategyTab(ctx: ManagerContext, snapshot: ManageSnapshot) {
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         SectionHeader(
             "策略管理",
-            "五类策略按顺序参与运行：选股命中后再过条件筛选，最后按启用的打分策略（四因子加权或突破强度）定得分与排序，改完重跑即生效",
+            "五类按顺序参与运行：选股 → 条件筛选 → 打分排序（含买入/卖出信号）；改完重跑即生效",
         )
         StrategyCategory.entries.forEach { category ->
             val items = snapshot.strategies.filter { it.category == category }
@@ -104,14 +108,22 @@ private fun StrategyCategoryBlock(
     actions: StrategyActions,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("${category.label}（${items.count { it.enabled }}/${items.size} 启用）", fontSize = 13.sp)
-            items.forEach { item ->
-                StrategyRowRow(item, actions)
+        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = category.label,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = "  ${items.count { it.enabled }}/${items.size} 启用",
+                    fontSize = 10.sp,
+                    color = StockColors.SubText,
+                    modifier = Modifier.weight(1f),
+                )
+                SmallAction("+ 新增") { actions.onAdd() }
             }
-            androidx.compose.material3.TextButton(onClick = actions.onAdd) {
-                Text("+ 新增${category.label}")
-            }
+            items.forEach { item -> StrategyRowRow(item, actions) }
         }
     }
 }
