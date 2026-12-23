@@ -3,7 +3,10 @@ package com.stockpick.app.strategy
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,11 +38,11 @@ enum class ResultSort(val label: String) {
     CHANGE("涨幅"),
 }
 
-/** 池预览最多列这么多行：再长就翻进池内页看，避免把运行结果挤出屏幕。 */
-internal const val PREVIEW_ROWS = 8
+/** 池内股票最多列这么多行：再多就进「我的 → 股票池」看，避免一次渲染几千行。 */
+internal const val MAX_POOL_ROWS = 300
 
 /** 选股页的全部可变状态；不引 ViewModel，页面重建时随 remember 一起销毁。 */
-@Suppress("TooManyFunctions") // 页面状态：选择项、开关、运行、池预览、折叠状态都挂在这一个状态类上
+@Suppress("TooManyFunctions") // 页面状态：选择项、开关、运行、池内清单、折叠状态都挂在这一个状态类上
 class StrategyUiState(
     private val runner: StrategyRunner,
     private val history: RunHistoryStore,
@@ -79,14 +82,16 @@ class StrategyUiState(
     var showDetails by mutableStateOf(false)
         private set
 
-    /** 池内股票预览：前几只 + 现价/涨跌，以及这个池上次跑的结果。 */
-    var preview by mutableStateOf<List<UniverseEntry>>(emptyList())
+    /** 池内股票清单（按池顺序，最多 [MAX_POOL_ROWS] 只）+ 各自的现价 + 上次运行的逐票结果。 */
+    var poolRows by mutableStateOf<List<UniverseEntry>>(emptyList())
         private set
-    var previewQuotes by mutableStateOf<Map<String, Quote>>(emptyMap())
+    var poolQuotes by mutableStateOf<Map<String, Quote>>(emptyMap())
         private set
-    var previewTotal by mutableStateOf(0)
+    var poolTotal by mutableStateOf(0)
         private set
-    var previewNote by mutableStateOf<String?>(null)
+    var poolNote by mutableStateOf<String?>(null)
+        private set
+    var resultsByCode by mutableStateOf<Map<String, StrategyResult>>(emptyMap())
         private set
     var lastForPool by mutableStateOf<RunRecord?>(null)
         private set
@@ -110,6 +115,7 @@ class StrategyUiState(
         diff = null
         error = null
         showDetails = false
+        resultsByCode = emptyMap()
         scope.launch { loadPoolContext() }
     }
 
@@ -159,6 +165,7 @@ class StrategyUiState(
         error = null
         report = null
         diff = null
+        resultsByCode = emptyMap()
         showDetails = false
         done = 0
         total = 0
@@ -170,6 +177,7 @@ class StrategyUiState(
             when (outcome) {
                 is Outcome.Success -> {
                     report = outcome.data
+                    resultsByCode = outcome.data.results.associateBy { it.code }
                     diff = RunHistoryStore.diff(previous, outcome.data.results.filter { it.passed }.map { it.code })
                     saveRecord(outcome.data, poolId)
                 }
@@ -198,27 +206,27 @@ class StrategyUiState(
     /**
      * 读池内成分 + 报价 + 该池上次运行记录。
      *
-     * 报价只取前 [PREVIEW_ROWS] 只（一批请求内），不让"选一下池"变成一次全池行情风暴。
+     * 报价按 50 一批取前 [MAX_POOL_ROWS] 只；池再大也只到上限，不让"选一下池"变成一次全池风暴。
      */
     private suspend fun loadPoolContext() {
         val pool = pools.firstOrNull { it.id == selectedPoolId }
         if (pool == null) {
-            preview = emptyList()
-            previewQuotes = emptyMap()
-            previewTotal = 0
+            poolRows = emptyList()
+            poolQuotes = emptyMap()
+            poolTotal = 0
             lastForPool = null
             return
         }
-        previewNote = null
+        poolNote = null
         lastForPool = history.loadFor(pool.id)
         lastRunOpen = false
         val entries = runCatching { runner.resolveEntries(pool) }.getOrDefault(emptyList())
-        previewTotal = entries.size
-        preview = entries.take(PREVIEW_ROWS)
-        previewQuotes = quotesOf(preview.map { it.symbol })
+        poolTotal = entries.size
+        poolRows = entries.take(MAX_POOL_ROWS)
+        poolQuotes = quotesOf(poolRows.map { it.symbol })
     }
 
-    /** 预览报价：按 50 一批取，取不到就只显示代码与名称，不让预览拖垮页面。 */
+    /** 池内报价：按 50 一批取，取不到就只显示代码与名称，不让预览拖垮页面。 */
     private suspend fun quotesOf(codes: List<String>): Map<String, Quote> {
         val source = router ?: return emptyMap()
         if (codes.isEmpty()) return emptyMap()
@@ -230,33 +238,34 @@ class StrategyUiState(
         return quotes.associateBy { it.code }
     }
 
+    /** 只看入选 + 排序，得到真正要画的行。 */
+    val poolView: List<UniverseEntry>
+        get() = filteredPool().take(MAX_POOL_ROWS)
+
+    /** 被截掉的行数：页面上用一行灰字说明，不让人误以为池里只有这么多。 */
+    val poolHidden: Int
+        get() = (filteredPool().size - MAX_POOL_ROWS).coerceAtLeast(0)
+
+    private fun filteredPool(): List<UniverseEntry> {
+        val picked = onlyPicked && report != null
+        val rows = if (picked) poolRows.filter { resultsByCode[it.symbol]?.passed == true } else poolRows
+        return when {
+            report == null -> rows
+            sort == ResultSort.SCORE -> rows.sortedWith(
+                compareByDescending<UniverseEntry> { resultsByCode[it.symbol]?.score ?: -1.0 }.thenBy { it.symbol },
+            )
+            else -> rows.sortedWith(
+                compareByDescending<UniverseEntry> { resultsByCode[it.symbol]?.changePct ?: Double.MIN_VALUE }
+                    .thenBy { it.symbol },
+            )
+        }
+    }
+
     /** 进度条用确定比例，避免"文字 36% 但条子只有一小段"的错觉。 */
     val ratio: Float
         get() {
             val total = total.takeIf { it > 0 } ?: limit
             return if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
-        }
-
-    /** 只看入选 + 排序 + 最多展示 [MAX_ROWS] 行（全池跑时结果可能上千行）。 */
-    val visibleResults: List<StrategyResult>
-        get() {
-            val all = report?.results.orEmpty().let { if (onlyPicked) it.filter { r -> r.passed } else it }
-            val sorted = when (sort) {
-                ResultSort.SCORE -> all.sortedWith(
-                    compareByDescending<StrategyResult> { it.score }.thenBy { it.code },
-                )
-                ResultSort.CHANGE -> all.sortedWith(
-                    compareByDescending<StrategyResult> { it.changePct }.thenBy { it.code },
-                )
-            }
-            return sorted.take(MAX_ROWS)
-        }
-
-    /** 被截掉的行数，页面上用一行灰字说明，不让人误以为只有这么多。 */
-    val hiddenCount: Int
-        get() {
-            val totalRows = report?.results.orEmpty().count { !onlyPicked || it.passed }
-            return (totalRows - MAX_ROWS).coerceAtLeast(0)
         }
 }
 
@@ -273,7 +282,6 @@ private fun AppError.readable(): String = when (this) {
 
 internal const val DEFAULT_LIMIT = 100
 internal const val FULL_POOL = 0
-internal const val MAX_ROWS = 300
 private const val MAX_HISTORY_CODES = 800
 
 @Suppress("LongParameterList") // 运行器 + 历史 + 布局 + 详情取数 + 报价路由，都是页面直接用的门面
@@ -291,26 +299,22 @@ fun StrategyScreen(
 
     Column(modifier = modifier.fillMaxSize().background(StockColors.Background)) {
         StrategyToolbar(state, onRun = { state.start(scope) }, onSelectPool = { state.selectPool(it, scope) })
-        PoolPreviewCard(state, onRun = { state.start(scope) })
-        StrategySummary(state, onToggleDetails = state::toggleDetails)
-        StrategyHeaderRow(state)
-        if (state.running) {
-            Text(
-                text = progressText(state),
-                color = StockColors.SubText,
-                fontSize = 11.sp,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-            )
+        LazyColumn(modifier = Modifier.fillMaxSize().background(StockColors.Card)) {
+            item { PoolHead(state) }
+            if (state.report != null) item { StrategySummary(state, onToggleDetails = state::toggleDetails) }
+            state.error?.let { message -> item { ErrorLine(message) } }
+            if (state.previewOpen) {
+                item { PoolFilterRow(state) }
+                item { PoolTableHeader() }
+                items(state.poolView, key = { it.symbol }) { entry ->
+                    PoolRow(
+                        data = PoolRowData(entry, state.poolQuotes[entry.symbol], state.resultsByCode[entry.symbol]),
+                        onClick = { result -> state.openDetail(result) },
+                    )
+                }
+                item { PoolFooter(state) }
+            }
         }
-        state.error?.let {
-            Text(
-                text = it,
-                color = StockColors.Accent,
-                fontSize = 12.sp,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            )
-        }
-        StrategyResultList(state)
     }
 
     state.detail?.let {
@@ -323,10 +327,12 @@ fun StrategyScreen(
     }
 }
 
-private fun progressText(state: StrategyUiState): String {
-    val total = state.total.takeIf { it > 0 } ?: state.limit
-    val percent = if (total > 0) state.done * PERCENT / total else 0
-    return "正在分析 ${state.done}/$total 只（$percent%）…"
+@Composable
+private fun ErrorLine(message: String) {
+    Text(
+        text = message,
+        color = StockColors.Accent,
+        fontSize = 12.sp,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+    )
 }
-
-private const val PERCENT = 100

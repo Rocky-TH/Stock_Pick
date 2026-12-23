@@ -596,3 +596,27 @@
   last_run: 2026-12-23
   last_result: 通过
   evidence: tests/system/reports/STR-20261223-01-M18.md 第 4.3 节、docs/preview-m18-strategy-run.png、docs/preview-m18-strategy-details.png
+
+- id: STC-STR-030
+  title: 选股页列出池内股票并在运行后逐票回填得分与信号
+  requirement: REQ-20261224-02
+  scenario: S-09
+  priority: P0
+  preconditions:
+    - 已有自建池 MyPool（10 只）
+    - 日线缓存已就绪（可离线跑）
+  steps:
+    - 进「选股」页并选中 MyPool，看下方列表
+    - 核对行内是否列出该池全部股票及现价/涨幅
+    - 点「运行」，等待完成看概况与每行的得分、入选状态
+    - 切换排序「得分 / 涨幅」与「只看入选」，确认只影响这一张表
+    - 换到别的池，确认上一次结果不串池
+  expected:
+    - 选中池后下方即为该池股票清单，未运行时得分/信号显示「--」「—」
+    - 运行完成后每行补上得分、入选/未入选与首条未命中理由
+    - 排序与过滤作用于同一张表，行数上限 300 且超出时 footer 说明
+    - 换池后结果清空，不沿用上一个池的得分
+  automated: false
+  last_run: 2026-12-24
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261224-01-M19.md 第 4.2 节、docs/preview-m19-strategy-idle.png、docs/preview-m19-strategy.png

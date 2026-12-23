@@ -8,6 +8,8 @@ data class PoolCandidate(
     /** 总市值（亿元）；东财原始值单位是元，进到这里前已折算。 */
     val marketCapYi: Double? = null,
     val industry: String = "",
+    /** 是否是联网检索到的结果（本地清单里没有）：界面据此标一行「在线」。 */
+    val remote: Boolean = false,
 ) {
     /** 六位数字代码，用于关键词按代码模糊匹配。 */
     val digits: String get() = symbol.takeWhile(Char::isDigit)
@@ -59,12 +61,48 @@ object PoolFilterEngine {
         return true
     }
 
-    /** 全数字关键词按代码前缀/包含匹配，其余按名称包含匹配（中英文都不区分大小写）。 */
-    private fun matchesKeyword(candidate: PoolCandidate, keyword: String): Boolean {
-        val text = keyword.trim()
+    /** 关键词是否命中：只判关键词，不看价格/市值/行业（用于判断"是不是被条件筛掉了"）。 */
+    fun matchesKeyword(candidate: PoolCandidate, keyword: String): Boolean {
+        val text = normalize(keyword)
         if (text.isEmpty()) return true
-        val digitsOnly = text.all(Char::isDigit)
-        return if (digitsOnly) candidate.digits.contains(text) else candidate.name.contains(text, ignoreCase = true)
+        if (looksLikeCode(text)) return matchesCode(candidate, text)
+        return cleanName(candidate.name).contains(text) || candidate.name.contains(text, ignoreCase = true)
+    }
+
+    private fun normalize(keyword: String): String =
+        keyword.replace(" ", "").replace("　", "").trim().uppercase()
+
+    /** 代码形态：数字，或带市场前后缀（002281 / 002281.SZ / SZ002281）。 */
+    private fun looksLikeCode(text: String): Boolean {
+        val digits = text.count(Char::isDigit)
+        if (digits < MIN_CODE_DIGITS) return false
+        return text.all { it.isDigit() || it in CODE_MARKERS }
+    }
+
+    private fun matchesCode(candidate: PoolCandidate, text: String): Boolean {
+        val digits = text.filter(Char::isDigit)
+        return candidate.digits.contains(digits) || normalize(candidate.symbol).contains(text)
+    }
+
+    /**
+     * 名称比对前先去掉行情软件加的前缀（XD/XR/DR/ST、加星 ST、N/C/U/W）与空格。
+     *
+     * 「光迅科技」这类正常名字不受影响；除权除息当天东财返回的是「XD贵州茅」，
+     * 不去前缀就搜"贵州茅台"搜不到——这正是用户反馈过的那类"搜不到"。
+     */
+    private fun cleanName(name: String): String {
+        var text = normalize(name)
+        var changed = true
+        while (changed && text.isNotEmpty()) {
+            changed = false
+            for (prefix in NAME_PREFIXES) {
+                if (text.length > prefix.length && text.startsWith(prefix)) {
+                    text = text.removePrefix(prefix)
+                    changed = true
+                }
+            }
+        }
+        return text
     }
 
     private fun inRange(value: Double?, min: Double?, max: Double?): Boolean {
@@ -74,4 +112,12 @@ object PoolFilterEngine {
         if (max != null && value > max) return false
         return true
     }
+
+    private const val CODE_MARKERS = ".-SZHJ"
+
+    /** 至少 3 位数字才当成代码，否则「N」「C」这类单个字母会被误判成代码形态。 */
+    private const val MIN_CODE_DIGITS = 3
+
+    /** 长前缀在前，避免「*ST」被「ST」截成「*」。 */
+    private val NAME_PREFIXES = listOf("*ST", "XD", "XR", "DR", "ST", "N", "C", "U", "W")
 }

@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
-/** 本地库优先的全 A 清单：库里有就不联网，库空或 force 才拉网络。 */
+/** 本地库优先的全 A 清单：库里有完整清单就不联网，库空/不完整或 force 才拉网络。 */
 class PersistentUniverseTest {
 
     private class FakeStore(initial: List<UniverseRow> = emptyList()) : UniverseStore {
@@ -49,10 +49,10 @@ class PersistentUniverseTest {
     )
 
     @Test
-    fun `库里有清单时不联网`() = runTest {
+    fun `库里有完整清单时不联网`() = runTest {
         val store = FakeStore(seeded)
         val network = CountingNetwork(Outcome.Failure(AppError.Network("should not be called")))
-        val universe = PersistentUniverse(store, network) { 1_000L }
+        val universe = PersistentUniverse(store, network, { 1_000L }, minComplete = seeded.size)
 
         val result = universe.list(UniverseScope.ALL_A) as Outcome.Success
 
@@ -61,9 +61,28 @@ class PersistentUniverseTest {
     }
 
     @Test
+    fun `库内清单明显不完整时自动重拉并覆盖`() = runTest {
+        val store = FakeStore(seeded)
+        val fetched = listOf(
+            UniverseEntry("600519.SH", "贵州茅台"),
+            UniverseEntry("000001.SZ", "平安银行"),
+            UniverseEntry("002281.SZ", "光迅科技"),
+        )
+        val network = CountingNetwork(Outcome.Success(fetched))
+        val universe = PersistentUniverse(store, network, { 1_000L }, minComplete = 4000)
+
+        val result = universe.list(UniverseScope.ALL_A) as Outcome.Success
+
+        assertEquals(1, network.calls)
+        assertEquals(fetched, result.data)
+        assertEquals(3, store.rows.size)
+    }
+
+    @Test
     fun `深市口径按后缀从同一张表里筛`() = runTest {
         val store = FakeStore(seeded)
-        val universe = PersistentUniverse(store, CountingNetwork(Outcome.Failure(AppError.Network("x")))) { 1_000L }
+        val network = CountingNetwork(Outcome.Failure(AppError.Network("x")))
+        val universe = PersistentUniverse(store, network, { 1_000L }, minComplete = seeded.size)
 
         val result = universe.list(UniverseScope.SZSE) as Outcome.Success
 
@@ -75,7 +94,7 @@ class PersistentUniverseTest {
         val store = FakeStore()
         val fetched = listOf(UniverseEntry("600519.SH", "贵州茅台"))
         val network = CountingNetwork(Outcome.Success(fetched))
-        val universe = PersistentUniverse(store, network) { 1_000L }
+        val universe = PersistentUniverse(store, network, clock = { 1_000L })
 
         val result = universe.list(UniverseScope.ALL_A) as Outcome.Success
 
@@ -90,7 +109,7 @@ class PersistentUniverseTest {
         val store = FakeStore(seeded)
         val fetched = listOf(UniverseEntry("601398.SH", "工商银行"))
         val network = CountingNetwork(Outcome.Success(fetched))
-        val universe = PersistentUniverse(store, network) { 5_000L }
+        val universe = PersistentUniverse(store, network, clock = { 5_000L })
 
         val result = universe.list(UniverseScope.ALL_A, force = true) as Outcome.Success
 
@@ -103,7 +122,7 @@ class PersistentUniverseTest {
     fun `库空且联网失败时报错`() = runTest {
         val store = FakeStore()
         val error = AppError.Network("io: reset")
-        val universe = PersistentUniverse(store, CountingNetwork(Outcome.Failure(error))) { 1L }
+        val universe = PersistentUniverse(store, CountingNetwork(Outcome.Failure(error)), clock = { 1L })
 
         val result = universe.list(UniverseScope.ALL_A)
 

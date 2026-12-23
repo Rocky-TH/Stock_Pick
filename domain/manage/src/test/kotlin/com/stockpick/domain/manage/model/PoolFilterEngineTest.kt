@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /** 股票池「搜索添加」的过滤口径：关键词、价格、市值、行业与缺数据处理。 */
+@Suppress("TooManyFunctions") // 每个维度一条用例：条件、关键词、代码形态、前缀，拆类反而看不清全集
 class PoolFilterEngineTest {
 
     private val samples = listOf(
@@ -79,5 +80,37 @@ class PoolFilterEngineTest {
         assertTrue(PoolFilter().isEmpty)
         assertFalse(PoolFilter(keyword = "茅台").isEmpty)
         assertTrue(PoolFilter(minPrice = 1.0).hasCondition)
+    }
+
+    @Test
+    fun `名称关键词支持带空格与全角空格`() {
+        assertEquals(1, PoolFilterEngine.apply(samples, PoolFilter(keyword = "贵州 茅台")).size)
+        assertEquals(1, PoolFilterEngine.apply(samples, PoolFilter(keyword = "宁德　时代")).size)
+    }
+
+    @Test
+    fun `名称带除权除息或ST前缀也能按本名搜到`() {
+        val xd = listOf(PoolCandidate("600519.SH", "XD贵州茅台", 1500.0, 18800.0, "白酒Ⅱ"))
+        assertEquals(1, PoolFilterEngine.apply(xd, PoolFilter(keyword = "贵州茅台")).size)
+        val st = listOf(PoolCandidate("000010.SZ", "*ST美丽", 3.2, 30.0, "环保"))
+        assertEquals(1, PoolFilterEngine.apply(st, PoolFilter(keyword = "美丽")).size)
+        assertEquals(1, PoolFilterEngine.apply(st, PoolFilter(keyword = "st美丽")).size)
+    }
+
+    @Test
+    fun `代码关键词支持带市场前后缀`() {
+        val pool = listOf(PoolCandidate("002281.SZ", "光迅科技", 102.18, 846.0, "通信设备"))
+        listOf("002281", "002281.SZ", "SZ002281", "sz002281").forEach { keyword ->
+            assertEquals(1, PoolFilterEngine.apply(pool, PoolFilter(keyword = keyword)).size, keyword)
+        }
+    }
+
+    @Test
+    fun `matchesKeyword 只看关键词不看价格条件`() {
+        val candidate = PoolCandidate("002281.SZ", "光迅科技", 102.18, 846.0, "通信设备")
+        assertTrue(PoolFilterEngine.matchesKeyword(candidate, "光迅"))
+        // 价格条件把它筛掉了，但关键词本身是命中的——界面据此提示"换个条件再试"
+        val filter = PoolFilter(keyword = "光迅", maxPrice = 50.0)
+        assertFalse(PoolFilterEngine.matches(candidate, filter))
     }
 }

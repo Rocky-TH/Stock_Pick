@@ -580,3 +580,47 @@
   last_run: 2026-12-23
   last_result: 通过
   evidence: tests/system/reports/STR-20261223-01-M18.md 第 4.4~4.5 节、docs/preview-m18-manage-source.png、docs/preview-m18-manage-strategy.png、docs/preview-m18-manage-cache.png、docs/preview-m18-profile-lastrun.png
+
+- id: STC-MGT-030
+  title: 「我的」页顶部四项统计压成单行四格
+  requirement: REQ-20261224-03
+  scenario: S-12
+  priority: P1
+  preconditions:
+    - 已装演示包，已有持仓、池与启用策略
+  steps:
+    - 进「我的」页，看顶部统计区布局
+    - 核对四个标签是否完整显示、是否被截断
+    - 确认「最近运行」与六个管理入口是否都在首屏
+  expected:
+    - 四项统计一行四格（持仓 / 自选 / 启用策略 / 可用数据源）
+    - 数值与标签均不截断，「6/11 启用策略」完整显示
+    - 「最近运行」与全部管理入口在首屏可见，无需下滑
+  automated: false
+  last_run: 2026-12-24
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261224-01-M19.md 第 4.3 节、docs/preview-m19-profile.png
+
+- id: STC-MGT-031
+  title: 股票池搜索支持名称/代码/拼音首字母，并在本地缺票时联网兜底
+  requirement: REQ-20261224-04
+  scenario: S-08
+  priority: P0
+  preconditions:
+    - 已建自建池 MyPool，本地库有全市场清单（5,219 只）
+    - 网络可用（在线兜底需要访问东财 suggest）
+  steps:
+    - 进「我的 → 股票池 → MyPool → 搜索添加」
+    - 输入代码 002281，确认命中并带价格/市值/行业
+    - 清空后输入拼音首字母 gxkj，确认本地 0 命中时自动联网并列出候选
+    - 勾选两只候选，确认底部「已选 N 只」随之更新
+    - 输入 6005，确认多选正常、状态行给出命中条数
+  expected:
+    - 代码、名称、拼音首字母三种输入都能查到目标票
+    - 本地缺失时状态行提示「本地清单里没有，已联网找到 N 只（可勾选加入）」，候选行带「在线」标记
+    - 在线候选不再被关键词/数值条件二次过滤（避免"查到 N 只但列表空白"）
+    - 多选条数与「全选当前 N」一致，加入股票池可用
+  automated: false
+  last_run: 2026-12-24
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261224-01-M19.md 第 4.4 节、docs/preview-m19-add-online.png

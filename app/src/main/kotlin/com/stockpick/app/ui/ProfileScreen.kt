@@ -30,10 +30,12 @@ import java.util.Locale
 private const val TITLE_FONT = 20
 private const val ROW_TITLE_FONT = 14
 private const val LABEL_FONT = 11
-private const val CARD_FONT = 18
+private const val STAT_FONT = 15
+private const val STAT_LABEL_FONT = 9
 private const val CORNER = 8
 private const val THIN_DIVIDER = 0.5
 private const val CELL_WEIGHT = 1f
+private const val CELL_GAP = 4
 
 /** 个人中心上的入口回调；用对象打包，避免七个参数堆在一个签名里。 */
 internal class ProfileActions(
@@ -67,7 +69,7 @@ internal fun ProfileScreen(snapshot: ManageSnapshot, lastRun: RunRecord?, option
             color = StockColors.Text,
             fontSize = TITLE_FONT.sp,
             fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 8.dp),
+            modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp),
         )
         StatGrid(
             listOf(
@@ -138,14 +140,21 @@ private const val MILLIS_PER_SECOND = 1000
 /** 免责声明的行高（sp），比正文略宽一点，两行才不挤。 */
 private const val DISCLAIMER_LINE = 18
 
+/**
+ * 顶部四项统计压成一行「标签页」：数值 + 标签上下叠，行高约 40dp。
+ *
+ * 原来是 2×2 的大卡片，一块占 60dp 多、两块就把「最近运行」挤出首屏；
+ * 压成一行后四块仍能一眼扫完，下面真正要点的入口整体上移。
+ */
 @Composable
 private fun StatGrid(stats: List<Pair<String, String>>) {
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-        stats.chunked(2).forEach { pair ->
-            Row(modifier = Modifier.fillMaxWidth()) {
-                pair.forEach { (label, value) -> StatCell(label, value, Modifier.weight(CELL_WEIGHT)) }
-            }
-        }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(CELL_GAP.dp),
+    ) {
+        stats.forEach { (label, value) -> StatCell(label, value, Modifier.weight(CELL_WEIGHT)) }
     }
 }
 
@@ -153,12 +162,11 @@ private fun StatGrid(stats: List<Pair<String, String>>) {
 private fun StatCell(label: String, value: String, modifier: Modifier) {
     Column(
         modifier = modifier
-            .padding(4.dp)
             .background(StockColors.Card, RoundedCornerShape(CORNER.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 8.dp, vertical = 5.dp),
     ) {
-        Text(value, color = StockColors.Accent, fontSize = CARD_FONT.sp, fontWeight = FontWeight.Bold)
-        Text(label, color = StockColors.SubText, fontSize = LABEL_FONT.sp)
+        Text(value, color = StockColors.Accent, fontSize = STAT_FONT.sp, fontWeight = FontWeight.Bold)
+        Text(label, color = StockColors.SubText, fontSize = STAT_LABEL_FONT.sp, maxLines = 1)
     }
 }
 

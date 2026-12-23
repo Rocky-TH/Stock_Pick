@@ -12,11 +12,8 @@ import com.stockpick.domain.market.paging.QuotePagingPolicy
 import com.stockpick.domain.market.router.SourceRouter
 import com.stockpick.domain.market.spi.UniverseScope
 
-/** 行情范围：全部 A 股（大范围分批加载）。 */
-internal const val SCOPE_ALL = "all"
-
-/** 行情范围：内置的 10 只默认自选（没有自建池时的兜底）。 */
-internal const val SCOPE_WATCH = "watch"
+/** 行情范围：所有自选池合并去重后的清单。 */
+internal const val SCOPE_POOLS = "pools"
 
 /**
  * 报价流：持有已取到的报价与游标，按 [QuotePagingPolicy] 一批一批往后取。
@@ -93,31 +90,87 @@ internal class ResolvedScope(val codes: List<String>, val names: Map<String, Str
 /**
  * 把范围 id 解析成代码清单。
  *
- * 自选池直接用池内代码（名称从全市场清单补齐，取不到就退回显示代码）；
- * 内置池与「全部A股」走交易所清单；「默认自选」用内置的 10 只。
+ * 只有两类范围：「所有股票池」（[SCOPE_POOLS]，合并所有自选池去重）与单个股票池。
+ * 单个池若是内置范围池（全 A / 深市），仍走交易所清单；自选池直接用池内代码，
+ * 名称从全市场清单补齐，取不到就退回显示代码。
+ *
+ * 合并口径只取自选池：内置池本身就是"全 A / 全深市"，把它并进来会让
+ * 「所有股票池」变成全市场，反而又回到"显示不全"的老问题。
  */
 internal suspend fun resolveScope(
     universe: com.stockpick.domain.market.spi.StockUniverse,
     scopeId: String,
     pools: List<StockPool>,
 ): ResolvedScope {
-    if (scopeId == SCOPE_WATCH) return ResolvedScope(DEFAULT_WATCHLIST, emptyMap(), null)
-    val pool = pools.firstOrNull { it.id == scopeId }
-    if (pool != null && pool.kind == PoolKind.CUSTOM) {
-        if (pool.symbols.isEmpty()) return ResolvedScope(emptyList(), emptyMap(), null)
-        val names = runCatching { universe.list(UniverseScope.ALL_A) }.getOrNull()
-            ?.let { (it as? Outcome.Success)?.data }
-            .orEmpty()
-            .associate { it.symbol to it.name }
-            .filterKeys { it in pool.symbols }
-        return ResolvedScope(pool.symbols, names, null)
+    val names = mutableMapOf<String, String>()
+    val codes = when (scopeId) {
+        SCOPE_POOLS -> mergedPools(pools, universe, names)
+        else -> singlePool(scopeId, pools, universe, names)
     }
-    val scope = if (pool?.kind == PoolKind.SZ_ONLY) UniverseScope.SZSE else UniverseScope.ALL_A
+    val note = when {
+        codes != null -> null
+        pools.isEmpty() -> "还没有股票池：去「我的 → 股票池」新建一个，再「搜索添加」挑股"
+        else -> "这个股票池还没有股票：进池用「搜索添加」挑几只再回来"
+    }
+    return ResolvedScope(codes.orEmpty(), names, note)
+}
+
+/** 所有股票池合并：自选池取代码，内置池（若被选中过）按交易所清单展开。 */
+private suspend fun mergedPools(
+    pools: List<StockPool>,
+    universe: com.stockpick.domain.market.spi.StockUniverse,
+    names: MutableMap<String, String>,
+): List<String>? {
+    val merged = LinkedHashSet<String>()
+    pools.forEach { pool ->
+        if (pool.kind == PoolKind.CUSTOM) merged += pool.symbols else merged += universeCodes(pool, universe, names)
+    }
+    if (merged.isEmpty()) return null
+    fillNames(merged, universe, names)
+    return merged.toList()
+}
+
+/** 单个池：自选池用池内代码；内置范围池按交易所清单。 */
+@Suppress("LongParameterList") // 范围 ID + 池清单 + 清单源 + 名称表，都是取数必需，打包只会多一层
+private suspend fun singlePool(
+    scopeId: String,
+    pools: List<StockPool>,
+    universe: com.stockpick.domain.market.spi.StockUniverse,
+    names: MutableMap<String, String>,
+): List<String>? {
+    val pool = pools.firstOrNull { it.id == scopeId } ?: return null
+    if (pool.kind == PoolKind.CUSTOM) {
+        if (pool.symbols.isEmpty()) return null
+        fillNames(pool.symbols, universe, names)
+        return pool.symbols
+    }
+    val codes = universeCodes(pool, universe, names)
+    return codes.ifEmpty { null }
+}
+
+/** 内置范围池 → 交易所清单（全 A 或仅深市）。 */
+private suspend fun universeCodes(
+    pool: StockPool,
+    universe: com.stockpick.domain.market.spi.StockUniverse,
+    names: MutableMap<String, String>,
+): List<String> {
+    val scope = if (pool.kind == PoolKind.SZ_ONLY) UniverseScope.SZSE else UniverseScope.ALL_A
     val entries = runCatching { universe.list(scope) }.getOrNull()
         ?.let { (it as? Outcome.Success)?.data }
         .orEmpty()
-    if (entries.isEmpty()) {
-        return ResolvedScope(emptyList(), emptyMap(), "股票清单取不到：检查网络后切到别的范围再切回来")
-    }
-    return ResolvedScope(entries.map { it.symbol }, entries.associate { it.symbol to it.name }, null)
+    entries.forEach { names.putIfAbsent(it.symbol, it.name) }
+    return entries.map { it.symbol }
+}
+
+/** 名称补齐：只查一次全市场清单，只留需要的代码，查不到就空着显示代码。 */
+private suspend fun fillNames(
+    codes: Collection<String>,
+    universe: com.stockpick.domain.market.spi.StockUniverse,
+    names: MutableMap<String, String>,
+) {
+    if (codes.all { it in names }) return
+    val entries = runCatching { universe.list(UniverseScope.ALL_A) }.getOrNull()
+        ?.let { (it as? Outcome.Success)?.data }
+        .orEmpty()
+    entries.forEach { if (it.symbol in codes) names.putIfAbsent(it.symbol, it.name) }
 }

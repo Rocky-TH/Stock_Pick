@@ -45,26 +45,7 @@ private const val FOOTER_PAD_H = 12
 private const val FOOTER_PAD_V = 10
 private const val PAD_H = 10
 
-/** 自选股默认清单（没有自建池或池为空时使用）。 */
-internal val DEFAULT_WATCHLIST = listOf(
-    "600519.SH", "000001.SZ", "300750.SZ", "601318.SH", "000858.SZ",
-    "002594.SZ", "600036.SH", "601899.SH", "000725.SZ", "300059.SZ",
-)
-
-internal val DEFAULT_NAMES = mapOf(
-    "600519.SH" to "贵州茅台",
-    "000001.SZ" to "平安银行",
-    "300750.SZ" to "宁德时代",
-    "601318.SH" to "中国平安",
-    "000858.SZ" to "五粮液",
-    "002594.SZ" to "比亚迪",
-    "600036.SH" to "招商银行",
-    "601899.SH" to "紫金矿业",
-    "000725.SZ" to "京东方A",
-    "300059.SZ" to "东方财富",
-)
-
-/** 范围选项：id 用池 id，或用 [SCOPE_ALL] / [SCOPE_WATCH]。 */
+/** 范围选项：id 用 [SCOPE_POOLS] 或池 id。 */
 internal class QuoteScopeOption(val id: String, val label: String)
 
 /** 行情页的固定输入：取数依赖 + 可选股票池。 */
@@ -73,12 +54,15 @@ internal class QuoteBoardInput(val deps: QuoteDeps, val pools: List<StockPool>)
 /** 当前选中的范围与切换回调。 */
 internal class QuoteScopeState(val id: String, val onSelect: (String) -> Unit)
 
-/** 范围条上的选项：全部 A 股、默认自选、每个股票池。 */
+/** 范围条上的选项：「所有股票池」+ 每个股票池。 */
 internal fun quoteScopeOptions(pools: List<StockPool>): List<QuoteScopeOption> = buildList {
-    add(QuoteScopeOption(SCOPE_ALL, "全部A股"))
-    add(QuoteScopeOption(SCOPE_WATCH, "默认自选"))
+    add(QuoteScopeOption(SCOPE_POOLS, "所有股票池"))
     pools.forEach { add(QuoteScopeOption(it.id, it.name)) }
 }
+
+/** 当前选中的范围：池被删掉后退回「所有股票池」，不至于停在空清单上。 */
+internal fun effectiveScopeId(options: List<QuoteScopeOption>, scopeId: String): String =
+    options.firstOrNull { it.id == scopeId }?.id ?: options.first().id
 
 /** 清单解析的进行态与提示语。 */
 private class ScopeInfo(val resolving: Boolean, val note: String?) {
@@ -100,14 +84,16 @@ private class BoardState(val feed: QuoteFeed, val scope: ScopeInfo) {
 }
 
 /**
- * 同花顺式「自选行情」：顶部选范围（全部A股 / 默认自选 / 各股票池），按涨跌幅排序展示报价。
+ * 同花顺式「自选行情」：顶部选范围（所有股票池 / 单个股票池），按涨跌幅排序展示报价。
  *
- * 全部 A 股有五千多只而接口一次最多 50 个代码，因此按 [QuotePagingPolicy] 分批：
+ * 股票池可能上千只而接口一次最多 50 个代码，因此按 [QuotePagingPolicy] 分批：
  * 首屏铺 4 批（200 只），滚动到底部附近再取下一批；刷新只覆盖已加载的前段，避免请求风暴。
  */
 @Composable
 internal fun QuoteBoard(input: QuoteBoardInput, scope: QuoteScopeState, holdings: Map<String, Double> = emptyMap()) {
-    val resolved = rememberScopeState(input, scope.id)
+    val options = quoteScopeOptions(input.pools)
+    val activeId = effectiveScopeId(options, scope.id)
+    val resolved = rememberScopeState(input, activeId)
     val feed = remember(resolved.codes) { QuoteFeed(input.deps.router, resolved.codes) }
     val listState = rememberLazyListState()
     val coroutine = rememberCoroutineScope()
@@ -120,14 +106,14 @@ internal fun QuoteBoard(input: QuoteBoardInput, scope: QuoteScopeState, holdings
             .sortedByDescending { changeOf(it.quote) }
     }
     val board = BoardState(feed, resolved.info).apply {
-        label = quoteScopeOptions(input.pools).firstOrNull { it.id == scope.id }?.label ?: "全部A股"
+        label = options.firstOrNull { it.id == activeId }?.label ?: "所有股票池"
         heldCount = holdings.size
         onLoadMore = { coroutine.launch { feed.loadNext() } }
         onPick = { row -> target = QuoteTarget(row.quote.code, row.name, row.quote, row.cost) }
     }
 
     Column(modifier = Modifier.fillMaxWidth().background(StockColors.Card)) {
-        ScopeBar(pools = input.pools, scopeId = scope.id, onSelect = scope.onSelect)
+        ScopeBar(options = options, scopeId = activeId, onSelect = scope.onSelect)
         BoardHeader(board)
         QuoteHeaderRow()
         QuoteList(rows, listState, board)
@@ -140,12 +126,12 @@ internal fun QuoteBoard(input: QuoteBoardInput, scope: QuoteScopeState, holdings
 @Composable
 private fun rememberScopeState(input: QuoteBoardInput, scopeId: String): ScopeState {
     var state by remember(scopeId, input.pools) {
-        mutableStateOf(ScopeState(emptyList(), DEFAULT_NAMES, ScopeInfo.LOADING))
+        mutableStateOf(ScopeState(emptyList(), emptyMap(), ScopeInfo.LOADING))
     }
     LaunchedEffect(scopeId, input.pools) {
-        state = ScopeState(emptyList(), DEFAULT_NAMES, ScopeInfo.LOADING)
+        state = ScopeState(emptyList(), emptyMap(), ScopeInfo.LOADING)
         val resolved = resolveScope(input.deps.universe, scopeId, input.pools)
-        state = ScopeState(resolved.codes, DEFAULT_NAMES + resolved.names, ScopeInfo(false, resolved.note))
+        state = ScopeState(resolved.codes, resolved.names, ScopeInfo(false, resolved.note))
     }
     return state
 }
@@ -174,13 +160,13 @@ private fun FeedWiring(feed: QuoteFeed, listState: LazyListState, scope: Corouti
 
 /** 范围选择条：横向可滚，选中的选项红底红字。 */
 @Composable
-private fun ScopeBar(pools: List<StockPool>, scopeId: String, onSelect: (String) -> Unit) {
+private fun ScopeBar(options: List<QuoteScopeOption>, scopeId: String, onSelect: (String) -> Unit) {
     LazyRow(
         modifier = Modifier.fillMaxWidth().padding(horizontal = PAD_H.dp),
         horizontalArrangement = Arrangement.spacedBy(CHIP_GAP.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        items(quoteScopeOptions(pools), key = { it.id }) { option ->
+        items(options, key = { it.id }) { option ->
             CompactChip(text = option.label, selected = option.id == scopeId, onClick = { onSelect(option.id) })
         }
     }
@@ -266,10 +252,9 @@ private fun footerText(board: BoardState, shown: Int): String {
     return when {
         board.scope.resolving -> "正在读取股票清单…"
         board.scope.note != null -> board.scope.note
-        feed.total == 0 -> "这个范围里还没有股票：去「我的 → 股票池」添加后再回来"
+        feed.total == 0 -> "这里还没有股票：去「我的 → 股票池」新建并「搜索添加」几只，回来就能看行情"
         shown == 0 && feed.failed -> "报价取不到：点上方「重试」，或到「我的 → 数据源」换一个源"
         shown == 0 -> "正在拉取报价…"
         feed.loaded < feed.total -> "已显示 $shown / ${feed.total} 只，继续下滑自动加载"
-        else -> "共 ${feed.total} 只，点任意一行看日/周/月 K 线"
-    }
+        else -> "共 ${feed.total} 只，点任意一行看日/周/月 K 线"    }
 }

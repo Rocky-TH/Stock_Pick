@@ -1,7 +1,6 @@
 package com.stockpick.app.strategy
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -70,10 +69,25 @@ internal fun StrategyToolbar(
                 color = StockColors.Accent,
                 trackColor = StockColors.Divider,
             )
+            Text(
+                text = progressText(state),
+                color = StockColors.SubText,
+                fontSize = NOTE_FONT.sp,
+                modifier = Modifier.padding(top = 1.dp),
+            )
         }
     }
     HorizontalDivider(color = StockColors.Divider, thickness = THIN_DIVIDER.dp)
 }
+
+/** 运行中的进度文案：放在工具条里，滚动列表时也一直看得见。 */
+internal fun progressText(state: StrategyUiState): String {
+    val total = state.total.takeIf { it > 0 } ?: state.limit
+    val percent = if (total > 0) state.done * PERCENT / total else 0
+    return "正在分析 ${state.done}/$total 只（$percent%）…"
+}
+
+private const val PERCENT = 100
 
 @Composable
 private fun PoolChips(state: StrategyUiState, onSelectPool: (String) -> Unit) {
@@ -179,7 +193,6 @@ internal fun StrategySummary(state: StrategyUiState, onToggleDetails: () -> Unit
             modifier = Modifier.padding(top = 1.dp),
         )
         if (state.showDetails) SummaryDetails(report, state.diff)
-        ToggleRow(state)
     }
     HorizontalDivider(color = StockColors.Divider, thickness = THIN_DIVIDER.dp)
 }
@@ -223,31 +236,6 @@ private fun SummaryDetails(report: RunReport, diff: RunDiff?) {
         }
         report.failureBreakdown?.let { NoteLine("失败分布：$it", StockColors.SubText) }
         report.failureSample?.let { NoteLine("失败样例：$it", StockColors.SubText) }
-    }
-}
-
-@Composable
-private fun ToggleRow(state: StrategyUiState) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 3.dp)) {
-        Text(
-            text = if (state.onlyPicked) "只看入选 ▾" else "全部结果 ▾",
-            color = StockColors.Accent,
-            fontSize = NOTE_FONT.sp,
-            modifier = Modifier.clickable { state.toggleOnlyPicked() },
-        )
-        Spacer(Modifier.weight(1f))
-        Text("排序", color = StockColors.SubText, fontSize = NOTE_FONT.sp)
-        ResultSort.entries.forEach { sort ->
-            Text(
-                text = sort.label,
-                color = if (sort == state.sort) StockColors.Accent else StockColors.SubText,
-                fontSize = NOTE_FONT.sp,
-                fontWeight = if (sort == state.sort) FontWeight.SemiBold else FontWeight.Normal,
-                modifier = Modifier
-                    .padding(start = 8.dp)
-                    .clickable { state.selectSort(sort) },
-            )
-        }
     }
 }
 

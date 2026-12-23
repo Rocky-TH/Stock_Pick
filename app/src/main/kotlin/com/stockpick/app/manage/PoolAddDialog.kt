@@ -1,6 +1,5 @@
 package com.stockpick.app.manage
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -8,12 +7,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
@@ -28,7 +25,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -43,6 +39,7 @@ import com.stockpick.domain.market.model.StockProfile
 import com.stockpick.domain.market.spi.UniverseEntry
 import com.stockpick.domain.market.spi.UniverseScope
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -52,15 +49,13 @@ private const val FIELD_FONT = 12
 private const val ROW_FONT = 12
 private const val NOTE_FONT = 11
 private const val MIN_DIALOG_WIDTH = 0.96f
-private const val ROW_HEIGHT = 52
-private const val NAME_WEIGHT = 1.4f
-private const val PRICE_WEIGHT = 0.6f
-private const val CAP_WEIGHT = 0.8f
-private const val INDUSTRY_WEIGHT = 0.9f
 private const val CAP_WAN_YI = 10_000.0
 
+/** 输入停顿这么久才联网检索：逐字敲不会每按一下就打一次接口。 */
+private const val SEARCH_DEBOUNCE_MS = 450L
+
 /** 市值展示：过万亿换成「万亿」，避免一长串「18514亿」把相邻价格挤在一起。 */
-private fun capText(yi: Double?): String = when {
+internal fun capText(yi: Double?): String = when {
     yi == null -> "—"
     yi >= CAP_WAN_YI -> String.format("%.2f万亿", yi / CAP_WAN_YI)
     else -> String.format("%.0f亿", yi)
@@ -69,7 +64,8 @@ private fun capText(yi: Double?): String = when {
 /** 档案时间只到分钟：筛选时看到的是快照，想更新点「刷新档案」。 */
 private fun stamp(at: Long): String = SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(Date(at))
 
-/** 股票池添加弹窗的可变状态：条件输入、候选全集、已选集合。 */
+/** 股票池添加弹窗的可变状态：条件输入、候选全集、已选集合，以及在线检索兜底。 */
+@Suppress("TooManyFunctions") // 条件、候选、勾选、在线兜底都挂在同一个弹窗状态上，拆开要传更多参数
 private class PoolAddState(private val ctx: ManagerContext, private val pool: StockPool) {
     var keyword by mutableStateOf("")
     var minPrice by mutableStateOf("")
@@ -93,6 +89,17 @@ private class PoolAddState(private val ctx: ManagerContext, private val pool: St
     var selected by mutableStateOf<Set<String>>(emptySet())
         private set
 
+    /** 本地清单没命中时的在线结果（东财 suggest），只用于本次勾选，不落库。 */
+    var online by mutableStateOf<List<PoolCandidate>>(emptyList())
+        private set
+    var onlineBusy by mutableStateOf(false)
+        private set
+    var onlineNote by mutableStateOf<String?>(null)
+        private set
+
+    /** 已经为哪个关键词查过在线；同一个词不重复打接口。 */
+    private var searchedKeyword by mutableStateOf("")
+
     /** 提交中：按钮变「加入中…」并禁用，避免连点产生多次合并。 */
     var submitting by mutableStateOf(false)
         private set
@@ -111,6 +118,14 @@ private class PoolAddState(private val ctx: ManagerContext, private val pool: St
         submitError = error
     }
 
+    /** 改关键词就丢掉上一轮的在线结果，避免"搜 A 显示 B 的结果"。 */
+    fun changeKeyword(value: String) {
+        keyword = value
+        online = emptyList()
+        onlineNote = null
+        searchedKeyword = ""
+    }
+
     val filter: PoolFilter
         get() = PoolFilter(
             keyword = keyword,
@@ -121,9 +136,60 @@ private class PoolAddState(private val ctx: ManagerContext, private val pool: St
             industry = industry.trim(),
         )
 
-    val results: List<PoolCandidate> get() = PoolFilterEngine.apply(entries, filter)
+    /**
+     * 列表 = 本地命中的候选 + 在线检索到的票。
+     *
+     * 在线结果已经由东财按关键词（含拼音首字母）匹配过，所以不再拿关键词和价格/市值条件过一遍——
+     * 否则「gxkj」这种拼音输入会把刚查到的「光迅科技」又筛掉，界面表现成"在线查到 2 只但列表空白"。
+     */
+    val results: List<PoolCandidate>
+        get() {
+            val local = PoolFilterEngine.apply(entries, filter)
+            if (online.isEmpty()) return local
+            val seen = local.mapTo(HashSet()) { it.symbol }
+            return local + online.filter { seen.add(it.symbol) }
+        }
 
-    val matchCount: Int get() = entries.count { PoolFilterEngine.matches(it, filter) }
+    /** 当前列表条数：状态行上的「命中 N 只」与「全选当前」都以此为准。 */
+    val matchCount: Int get() = results.size
+
+    /** 关键词在本地清单里有没有命中（不看价格/市值/行业）。 */
+    val localKeywordHit: Int
+        get() = if (keyword.isBlank()) 0 else entries.count { PoolFilterEngine.matchesKeyword(it, keyword) }
+
+    /** 关键词本身都没命中 → 本地清单可能缺票，值得联网查一次。 */
+    val shouldSearchOnline: Boolean
+        get() = keyword.trim().length >= 2 && localKeywordHit == 0 && searchedKeyword != keyword.trim()
+
+    /**
+     * 本地清单没命中时联网查一次：命中就并进候选列表，搜不到就把原因写进提示。
+     *
+     * 只对同一个关键词查一次，输入过程中由界面做去抖，避免每敲一个字打一次接口。
+     */
+    suspend fun searchOnline() {
+        if (onlineBusy) return
+        val text = keyword.trim()
+        if (text.length < 2) return
+        onlineBusy = true
+        searchedKeyword = text
+        val found = runCatching { SymbolLookup(ctx.transport).search(text) }.getOrDefault(emptyList())
+        online = found
+        onlineNote = if (found.isEmpty()) {
+            "本地清单与在线检索都没有「$text」：确认代码/简称，或点「刷新清单」重拉一份全市场清单"
+        } else {
+            "本地清单里没有，已联网找到 ${found.size} 只（可勾选加入）"
+        }
+        onlineBusy = false
+    }
+
+    /** 清掉价格/市值/行业条件，只按关键词找：用来排除"被条件筛掉了"这种假性搜不到。 */
+    fun clearConditions() {
+        minPrice = ""
+        maxPrice = ""
+        minCap = ""
+        maxCap = ""
+        industry = ""
+    }
 
     fun toggle(symbol: String) {
         selected = if (symbol in selected) selected - symbol else selected + symbol
@@ -208,6 +274,11 @@ private fun UniverseEntry.toCandidate(profile: StockProfile?): PoolCandidate =
 fun PoolAddDialog(ctx: ManagerContext, pool: StockPool, scope: CoroutineScope, onDismiss: () -> Unit) {
     val state = remember(pool.id) { PoolAddState(ctx, pool) }
     LaunchedEffect(pool.id) { state.load(false) }
+    // 本地清单搜不到才去联网查，且同一个词只查一次：输入过程中 450ms 去抖
+    LaunchedEffect(state.keyword) {
+        delay(SEARCH_DEBOUNCE_MS)
+        if (state.shouldSearchOnline) state.searchOnline()
+    }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             modifier = Modifier.fillMaxSize(MIN_DIALOG_WIDTH),
@@ -284,8 +355,8 @@ private fun ColumnScope.DialogBody(state: PoolAddState, onRefresh: () -> Unit, o
 private fun SearchField(state: PoolAddState) {
     OutlinedTextField(
         value = state.keyword,
-        onValueChange = { state.keyword = it },
-        label = { Text("搜索：股票名称或代码", fontSize = FIELD_FONT.sp) },
+        onValueChange = state::changeKeyword,
+        label = { Text("搜索：股票名称 / 代码 / 拼音首字母", fontSize = FIELD_FONT.sp) },
         singleLine = true,
         modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
         textStyle = androidx.compose.ui.text.TextStyle(fontSize = FIELD_FONT.sp),
@@ -352,15 +423,27 @@ private fun RangeRow(
 
 @Composable
 private fun StatusLine(state: PoolAddState, onRefresh: () -> Unit) {
-    val text = when {
-        state.loading && state.total > 0 -> "正在补抓库里缺失的档案 ${state.done}/${state.total}"
-        state.loading -> "正在查本地数据库…（库为空才联网拉清单）"
-        else -> "命中 ${state.matchCount} 只 · 已选 ${state.selected.size} 只" + (state.note?.let { " · $it" } ?: "")
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = statusText(state),
+                fontSize = NOTE_FONT.sp,
+                color = StockColors.SubText,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onRefresh) { Text("刷新清单", fontSize = NOTE_FONT.sp) }
+        }
+        state.onlineNote?.let {
+            Text(it, fontSize = NOTE_FONT.sp, color = StockColors.Accent)
+        }
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(text, fontSize = NOTE_FONT.sp, color = StockColors.SubText, modifier = Modifier.weight(1f))
-        TextButton(onClick = onRefresh) { Text("刷新档案", fontSize = NOTE_FONT.sp) }
-    }
+}
+
+private fun statusText(state: PoolAddState): String = when {
+    state.loading && state.total > 0 -> "正在补抓库里缺失的档案 ${state.done}/${state.total}"
+    state.loading -> "正在查本地数据库…（库为空才联网拉清单）"
+    state.onlineBusy -> "本地清单没有命中，正在联网检索…"
+    else -> "命中 ${state.matchCount} 只 · 已选 ${state.selected.size} 只" + (state.note?.let { " · $it" } ?: "")
 }
 
 @Composable
@@ -373,12 +456,7 @@ private fun ResultList(state: PoolAddState, modifier: Modifier) {
             color = StockColors.SubText,
             modifier = Modifier.padding(8.dp),
         )
-        rows.isEmpty() -> Text(
-            "没有符合条件的股票。试着放宽价格/市值区间，或换个行业关键词。",
-            fontSize = NOTE_FONT.sp,
-            color = StockColors.SubText,
-            modifier = Modifier.padding(8.dp),
-        )
+        rows.isEmpty() -> NoResultHint(state)
         else -> LazyColumn(modifier = modifier.fillMaxWidth()) {
             items(rows, key = { it.symbol }) { candidate ->
                 CandidateRow(
@@ -391,44 +469,29 @@ private fun ResultList(state: PoolAddState, modifier: Modifier) {
     }
 }
 
+/**
+ * 搜不到时的解释与出口：是关键词没命中（联网也没查到）、还是被价格/市值/行业条件筛掉了。
+ * 给出「只按名称找」与「刷新清单」两条出路，而不是一句"没有符合条件的股票"就结束。
+ */
 @Composable
-private fun CandidateRow(candidate: PoolCandidate, checked: Boolean, onToggle: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(ROW_HEIGHT.dp)
-            .clickable(onClick = onToggle)
-            .padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Checkbox(checked = checked, onCheckedChange = { onToggle() })
-        Column(modifier = Modifier.weight(NAME_WEIGHT)) {
-            Text(candidate.name.ifBlank { candidate.symbol }, fontSize = ROW_FONT.sp, maxLines = 1)
-            Text(
-                candidate.symbol,
-                fontSize = NOTE_FONT.sp,
-                color = StockColors.SubText,
-                fontFamily = FontFamily.Monospace,
-            )
-        }
+private fun NoResultHint(state: PoolAddState) {
+    Column(modifier = Modifier.padding(8.dp)) {
         Text(
-            text = candidate.price?.let { String.format("%.2f", it) } ?: "—",
-            fontSize = ROW_FONT.sp,
-            modifier = Modifier.weight(PRICE_WEIGHT).padding(end = 4.dp),
-        )
-        Text(
-            text = capText(candidate.marketCapYi),
-            fontSize = ROW_FONT.sp,
-            modifier = Modifier.weight(CAP_WEIGHT).padding(end = 4.dp),
-            maxLines = 1,
-        )
-        Text(
-            text = candidate.industry.ifBlank { "—" },
+            text = if (state.onlineBusy) {
+                "本地清单没有，正在联网检索…"
+            } else if (state.keyword.isNotBlank()) {
+                "没找到「${state.keyword.trim()}」：可能是本地清单里缺这只票，或价格/市值/行业条件把它筛掉了。"
+            } else {
+                "当前条件下没有股票：试着放宽价格/市值区间，或换个行业关键词。"
+            },
             fontSize = NOTE_FONT.sp,
             color = StockColors.SubText,
-            modifier = Modifier.weight(INDUSTRY_WEIGHT),
-            maxLines = 1,
         )
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (state.keyword.isNotBlank() && state.filter.hasCondition) {
+                TextButton(onClick = state::clearConditions) { Text("只按名称找", fontSize = NOTE_FONT.sp) }
+            }
+        }
     }
 }
 

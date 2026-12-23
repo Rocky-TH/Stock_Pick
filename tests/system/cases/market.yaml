@@ -223,3 +223,26 @@
   last_run: 2026-12-23
   last_result: 通过
   evidence: tests/system/reports/STR-20261223-01-M18.md 第 4.1 节、docs/preview-m18-quotes-all.png、docs/preview-m18-quotes-pool.png
+
+- id: STC-MKT-012
+  title: 行情范围收敛为「所有股票池 / 单个池」两类
+  requirement: REQ-20261224-01
+  scenario: S-02
+  priority: P0
+  preconditions:
+    - 已建自建池 MyPool（10 只，含 1 只持仓）
+    - 本地库有全市场清单
+  steps:
+    - 进「行情」页，看顶部范围 chip 有哪几枚
+    - 确认表头只数、持仓数与刷新周期
+    - 点「MyPool」chip，确认内容与「所有股票池」一致（当前仅一个池）
+    - 进「我的 → 股票池」删掉一个池（多池场景），回行情页确认失效范围自动回落
+  expected:
+    - 只有「所有股票池」与各池名两类 chip，不再出现「全部A股」「默认自选」
+    - 「所有股票池」= 自建池代码合并去重，不并入内置全市场池
+    - 表头格式为「范围名 共 N 只 · 持仓 M · 刷新周期」
+    - 池被删除后范围回落到第一枚 chip，不停在空清单
+  automated: false
+  last_run: 2026-12-24
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261224-01-M19.md 第 4.1 节、docs/preview-m19-quotes.png

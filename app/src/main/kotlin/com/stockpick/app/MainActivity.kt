@@ -49,7 +49,7 @@ import com.stockpick.app.ui.QuoteBoard
 import com.stockpick.app.ui.QuoteBoardInput
 import com.stockpick.app.ui.QuoteScopeState
 import com.stockpick.app.ui.QuoteDeps
-import com.stockpick.app.ui.SCOPE_ALL
+import com.stockpick.app.ui.SCOPE_POOLS
 import com.stockpick.core.designsystem.StockColors
 import com.stockpick.core.designsystem.StockPickTheme
 import com.stockpick.domain.manage.repository.ManageRepository
@@ -63,6 +63,9 @@ import java.io.File
 import javax.inject.Inject
 
 private const val OUTER_DIVIDER = 0.5
+
+/** 底部第 4 个页签「我的」：回到这一页时重读最近一次运行记录。 */
+private const val PROFILE_PAGE = 3
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -138,8 +141,8 @@ class MainActivity : ComponentActivity() {
             manageState.holdings.associate { it.symbol to it.costPrice }
         }
         var page by remember { mutableStateOf(0) }
-        // 行情页看哪个范围：全部A股 / 默认自选 / 某个股票池；切 tab 回来保持不变
-        var quoteScope by rememberSaveable { mutableStateOf(SCOPE_ALL) }
+        // 行情页看哪个范围：所有股票池 / 某个股票池；切 tab 回来保持不变
+        var quoteScope by rememberSaveable { mutableStateOf(SCOPE_POOLS) }
         var managerTab by remember { mutableStateOf<ManageTab?>(null) }
         var inspecting by remember { mutableStateOf(false) }
         var updating by remember { mutableStateOf(false) }
@@ -157,7 +160,7 @@ class MainActivity : ComponentActivity() {
         val tabs = remember { listOf(BottomTab("行情"), BottomTab("选股"), BottomTab("持仓"), BottomTab("我的")) }
         // 每次回到「我的」重读一次，刚跑完的策略才有「最近运行」；跑完就切过来也是新值
         LaunchedEffect(page) {
-            if (page == 3) lastRun = history.load()
+            if (page == PROFILE_PAGE) lastRun = history.load()
         }
 
         Column(modifier = Modifier.fillMaxSize().statusBarsPadding().background(StockColors.Background)) {
