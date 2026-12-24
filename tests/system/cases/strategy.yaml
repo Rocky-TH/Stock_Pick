@@ -686,3 +686,157 @@
   last_run: 2026-12-24
   last_result: 通过
   evidence: tests/system/reports/STR-20261224-02-M20.md 第 4.2 节、docs/preview-m20-snapshot-detail.png
+
+- id: STC-STR-034
+  title: 尾盘选股八条过滤与淘汰首因
+  requirement: REQ-20261225-01
+  scenario: S-07
+  priority: P0
+  preconditions:
+    - 自建池合计 11 只（MyPool 10 + TechPool 1）
+    - 档案与分时数据已入库
+  steps:
+    - 进「尾盘」页，范围选「所有股票池」
+    - 点「立即扫描」，等待扫描结束
+    - 逐票核对结论、一行要点与淘汰首因
+    - 展开任意一只票，核对八条判定是否逐条列出
+  expected:
+    - 摘要显示「分析 11 只 · 入选 N / 观察 N / 淘汰 N」
+    - 每只票给出结论（可买/观察/淘汰）与分数
+    - 淘汰票首因格式为「✗ 涨幅 0.23%（需 2~5%）」这类可读文案
+    - 展开后八条判定齐全：涨幅、换手、量比、市值、成交额、涨停、均价线上方、距高点回撤
+  automated: false
+  last_run: 2026-12-25
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261225-01-M21.md 第 4.1 节、docs/preview-m21-tail-page.png
+
+- id: STC-STR-035
+  title: 四维打分与可买线判定
+  requirement: REQ-20261225-01
+  scenario: S-07
+  priority: P0
+  preconditions:
+    - domain:strategy 模块可运行单测
+  steps:
+    - 运行 TailEvaluatorTest
+    - 构造过线样本（涨幅 3%、换手 6%、量比 2、流通市值 80 亿、近 10 日有涨停、均价线上方 80%）
+    - 构造边界样本（量比 1.0、市值 300 亿、均价线上方恰好 50%）
+  expected:
+    - 总分 = 分时强度 30 + 量能 25 + 动量 25 + 市值 20 四段之和
+    - 过线样本 verdict=BUY，得分 ≥ 可买线 60
+    - 边界样本按「≥ 阈值即通过」判定，不出现浮点误差导致的误淘汰
+    - 分时缺失时 strength 只给一半分且不判罚
+  automated: true
+  last_run: 2026-12-25
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261225-01-M21.md 第 3.1 节、domain/strategy/src/test/.../tail/TailEvaluatorTest.kt
+
+- id: STC-STR-036
+  title: 14:35~14:55 分批买入计划与追高上限
+  requirement: REQ-20261225-01
+  scenario: S-07
+  priority: P1
+  preconditions:
+    - 一只 verdict=BUY 的样本
+  steps:
+    - 展开该票详情，查看买入计划
+    - 核对三笔时间与比例
+    - 核对追高上限与成交额复核条件
+    - 对一只 verdict=DROP 的票展开详情
+  expected:
+    - 三笔比例为首笔 40%、其余均分（40/30/30）
+    - 时间落在 14:35~14:55 内，末笔留 3 分钟余量
+    - 追高上限 1%、成交额复核 1 亿写在每笔条件里
+    - 淘汰票不显示买入计划
+  automated: true
+  last_run: 2026-12-25
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261225-01-M21.md 第 3.2 节
+
+- id: STC-STR-037
+  title: 次日 09:30~10:00 处置四条离场线
+  requirement: REQ-20261225-01
+  scenario: S-07
+  priority: P0
+  preconditions:
+    - 昨日扫描结果含入选票（或手工构造等价批次）
+    - 已配置通知权限
+  steps:
+    - 构造次日场景：高开 ≥3% / 现价到止盈 2.5% / 低开 ≤-1% / 跌破止损 2% / 缩量涨停 / 成本缺失
+    - 逐个跑 TailEvaluatorTest 的 exitAdvice 用例
+    - 实机强制运行处置任务，查看通知正文
+  expected:
+    - 优先级为 缩量涨停可持有 → 高开离场 → 止盈 → 低开走弱 → 止损 → 10:00 前处理完
+    - 成本缺失时返回「无法判定」而不是给出离场价
+    - 通知正文格式为「名称 成本 → 现价 · 动作」
+  automated: true
+  last_run: 2026-12-25
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261225-01-M21.md 第 3.3 与 4.4 节、docs/preview-m21-tail-notify.png
+
+- id: STC-STR-038
+  title: 14:30 扫描与次日 09:30 处置的排程与自续期
+  requirement: REQ-20261225-02
+  scenario: S-07
+  priority: P0
+  preconditions:
+    - 尾盘页「定时自动运行」为开
+  steps:
+    - 进入尾盘页，记录「下次扫描 / 次日处置」两个时点
+    - 用 dumpsys jobscheduler 查看两条带 TIMING_DELAY 的任务
+    - 改一次参数并保存，确认重排后仍只有两条任务
+    - 关掉开关再打开，确认任务被撤销与重建
+  expected:
+    - 下次时点严格晚于当前时间，跳过周末
+    - 同名任务用 REPLACE 唯一排队，不堆叠
+    - 任务跑完自动把两条重排到下一交易日
+    - 关开关撤销两条任务，开开关立即重排
+  automated: true
+  last_run: 2026-12-25
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261225-01-M21.md 第 4.3 节
+
+- id: STC-STR-039
+  title: 扫描/处置结果通知与点击直达尾盘页
+  requirement: REQ-20261225-02
+  scenario: S-07
+  priority: P1
+  preconditions:
+    - 通知权限已授予
+    - 能在模拟器上强制运行 WorkManager 任务
+  steps:
+    - 强制运行扫描任务，展开通知栏查看通知
+    - 点通知，确认落在尾盘页
+    - 强制运行处置任务（批次含入选票），查看处置通知
+    - 关掉通知权限后再跑一次，查看页面提示
+  expected:
+    - 扫描通知标题「尾盘扫描：入选 N 只 / 没有可买的票」，正文含池名与入选/观察/淘汰只数
+    - 处置通知标题「尾盘处置：N 只待处理」
+    - 点通知切到「尾盘」tab
+    - 未授权时不弹通知，页面顶部提示「通知未开启」
+  automated: false
+  last_run: 2026-12-25
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261225-01-M21.md 第 4.3 与 4.4 节、docs/preview-m21-tail-notify.png
+
+- id: STC-STR-040
+  title: 四组参数输入框编辑、保存与落盘
+  requirement: REQ-20261225-01
+  scenario: S-05
+  priority: P1
+  preconditions:
+    - 进入尾盘页
+  steps:
+    - 展开「选股」组，确认字段为左标签 + 右输入框的紧凑行
+    - 改涨幅下限为 2.5 并点「保存参数」
+    - 杀进程重启后回到尾盘页
+    - 在 files/tail/tail-config.json 中核对键值
+  expected:
+    - 四组（选股/评分/买入/卖出）均可展开编辑，一屏能看十余个字段
+    - 保存后提示成功，参数摘要同步刷新
+    - 重启后参数保留，非法值回落默认
+    - 落盘文件含范围池、自动运行开关、扫描时点与四组参数
+  automated: false
+  last_run: 2026-12-25
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261225-01-M21.md 第 4.2 节、docs/preview-m21-tail-params.png

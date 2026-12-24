@@ -6,11 +6,11 @@ A 股选股 Android App：接入行情平台获取准实时数据，用可配置
 
 ## 当前状态
 
-- 阶段：**M20 全池选股与逐票快照已交付**（选股页新增「所有股票池」范围，一次运行覆盖全部自建池股票；运行后每只票的时间与结论落盘 `symbol-results.json`，选股页与行情页每行默认显示上一次运行结果；顶部指数条改为严格单行不再错行）
+- 阶段：**M21 尾盘战法已交付**（新增第 5 个页签「尾盘」：14:30 定时扫描 → 八条过滤 + 四维打分 → 14:35~14:55 三笔买入计划 → 次日 09:30~10:00 处置建议，结果按点自动跑并弹通知，点通知直达尾盘页）
 - 代码：`gradle :app:assembleDebug test detekt`、`gradle :app:lintRelease` 与 `gradle :app:assembleRelease` 在 JDK 17 + Android SDK 35 环境实跑通过
-- 安装包：`dist/StockPick-1.5.0-release.apk`（8.33 MB / 8,327,776 B，v2 + v3 签名，zipalign 通过，证书与 1.4.0 相同可覆盖升级，默认清单地址为空）
-- 测试：310 条单元测试全绿（40 个测试类）；系统用例 86 条（有效 85 条、废弃 1 条）全部通过，报告见 `tests/system/reports/STR-20261224-02-M20.md`
-- 文档：场景功能描述 v2.5、开发规范、8 份功能块详细设计、M1/M2/M3A/M3B/M4/M5/M6/M7/M8/M9/M10/M11/M12/M13/M14/M15/M16/M17/M18/M19/M20 设计文档均已完成
+- 安装包：`dist/StockPick-1.6.0-release.apk`（8,410,342 B ≈ 8.02 MiB，v2 + v3 签名，zipalign 通过，证书与 1.4.0 / 1.5.0 相同可覆盖升级，默认清单地址为空）
+- 测试：343 条单元测试全绿（43 个测试类，其中尾盘 33 条）；系统用例 93 条（有效 92 条、废弃 1 条）全部通过，报告见 `tests/system/reports/STR-20261225-01-M21.md`
+- 文档：场景功能描述 v2.5、开发规范、8 份功能块详细设计、M1/M2/M3A/M3B/M4/M5/M6/M7/M8/M9/M10/M11/M12/M13/M14/M15/M16/M17/M18/M19/M20/M21 设计文档均已完成
 
 ## 构建前置条件
 
@@ -458,6 +458,24 @@ gradle :domain:strategy:backtest -PbacktestArgs="--grid --start 2026-11-02 --end
 ![只有快照时的轻量明细弹窗](docs/preview-m20-snapshot-detail.png)
 
 
+## 尾盘战法速览（M21）
+
+- **三段策略各自成型**：选股（涨幅 2~5%、换手 4~12%、量比 ≥1、流通市值 30~300 亿、近 10 日有涨停、均价线上方 ≥50%、距高点回撤 ≤3%、成交额 ≥1 亿）→ 买入打分（分时强度 30 / 量能 25 / 动量 25 / 市值 20，可买线 60）→ 次日处置（缩量涨停可持有 / 高开先走一半 / 止盈 2.5% / 低开走弱 / 跌破止损 2%，其余 10:00 前处理完）。
+- **买入按 14:35~14:55 分三笔**：首笔 40%，其余均分；追高上限 1%、成交额复核 1 亿，末笔留 3 分钟余量——对应用户口径「避免最后几分钟急拉」。
+- **到点自动跑**：两条唯一排队的 `OneTimeWorkRequest`（扫描 14:30 / 处置次日 09:30），跑完自续期到下一交易日，关掉开关即撤销；不用周期任务，因为周期最短 15 分钟且不准点。
+- **结果弹通知，点通知回本页**：通道「尾盘战法提示」，扫描通知给「入选 N 只 / 没有可买的票」+ 逐票摘要，处置通知给「名称 成本 → 现价 · 动作」；Android 13+ 首次进页面申请通知权限，未授权时页面上有提示。
+- **参数全是输入框**：选股/评分/买入/卖出四组折叠，字段「左标签 + 右输入框」行高 34dp，一屏 11 个字段，改完点「保存参数」落 `files/tail/tail-config.json`；扫描结果落 `files/tail/tail-picks.json`（含今开，供次日高开/低开判定）。
+- **质量门**：43 个测试类 / 343 条用例 0 失败（尾盘 33 条），detekt 0 issues，lintRelease 0 errors；交付包 `dist/StockPick-1.6.0-release.apk`（8,410,342 B），1.5.0 覆盖升级后股票池、持仓、历史快照与尾盘批次完整。
+
+![尾盘页：范围、定时、四组参数与上次扫描结论](docs/preview-m21-tail-page.png)
+
+![选股组展开：左标签 + 右输入框，一屏 11 个字段](docs/preview-m21-tail-params.png)
+
+![逐票展开：四段得分与八条判定理由](docs/preview-m21-tail-detail.png)
+
+![通知栏：尾盘扫描结论与次日处置建议](docs/preview-m21-tail-notify.png)
+
+
 ## 文档
 
 | 文档 | 路径 |
@@ -495,9 +513,10 @@ gradle :domain:strategy:backtest -PbacktestArgs="--grid --start 2026-11-02 --end
 | M18 设计 | `docs/design/DS-20261223-01-M18-界面紧凑与行情范围选择.md` |
 | M19 设计 | `docs/design/DS-20261224-01-M19-行情收敛与搜索兜底.md` |
 | M20 设计 | `docs/design/DS-20261224-02-M20-全池选股与逐票快照.md` |
-| 界面截图 | `docs/preview-m20-strategy-allpools.png`（选股页「所有股票池」合并 11 只并逐票给分）<br>`docs/preview-m20-strategy-restart.png`（杀进程重启后仍显示上次运行时间与得分）<br>`docs/preview-m20-quotes-snap.png`（行情页每行副标题为上次策略摘要、指数条单行）<br>`docs/preview-m20-snapshot-detail.png`（只有快照时的轻量明细弹窗）<br>`docs/preview-m19-quotes.png`（行情页只剩「所有股票池 / 单池」两类范围）<br>`docs/preview-m19-strategy-idle.png`（选股页选中池即列池内股票）<br>`docs/preview-m19-strategy.png`（运行后每行补得分与信号）<br>`docs/preview-m19-profile.png`（我的页四项统计单行四格）<br>`docs/preview-m19-add-online.png`（拼音搜到光迅科技，在线兜底）<br>`docs/preview-m18-quotes-all.png`（行情页全部A股首屏 200 只）<br>`docs/preview-m18-quotes-pool.png`（行情页切到自建池）<br>`docs/preview-m18-strategy-pool.png`（选股页紧凑标签与选池预览）<br>`docs/preview-m18-strategy-run.png`（运行结果默认概况）<br>`docs/preview-m18-strategy-details.png`（详情展开）<br>`docs/preview-m18-manage-source.png`（管理中心·数据源紧凑）<br>`docs/preview-m18-manage-strategy.png`（管理中心·策略折叠）<br>`docs/preview-m18-manage-cache.png`（管理中心·缓存紧凑统计）<br>`docs/preview-m18-profile-lastrun.png`（我的页最近运行即时刷新）<br>`docs/preview-m17-profile-badge.png`（我的页「发现新版本」提示）<br>`docs/preview-m17-update-default.png`（默认地址回填与自动检查开关）<br>`docs/preview-m17-update-check.png`（手动检查发现新版本）<br>`docs/preview-m17-autocheck-off.png`（关闭自动检查）<br>`docs/preview-m17-release-update.png`（交付包升级页，地址为空）<br>`docs/preview-m16-pool-list.png`（池卡片极简）<br>`docs/preview-m16-pool-settings.png`（池设置弹窗）<br>`docs/preview-m16-pool-detail.png`（池内页）<br>`docs/preview-m16-add-new.png`（多选添加提示）<br>`docs/preview-m16-update-page.png`（升级页）<br>`docs/preview-m16-update-found.png`（发现新版本）<br>`docs/preview-m16-update-downloaded.png`（下载并校验摘要）<br>`docs/preview-m16-system-installer.png`（系统「更新此应用」确认）<br>`docs/preview-m16-upgraded-home.png`（覆盖升级后数据完整）<br>`docs/preview-m15-icon-1024.png`（应用图标方版）<br>`docs/preview-m15-icon-round-1024.png`（应用图标圆版）<br>`docs/preview-m15-launcher.png`（应用抽屉实机）<br>`docs/preview-m15-release-home.png`（release 包行情页）<br>`docs/preview-home-quote.png`（自选行情）<br>`docs/preview-quote-detail.png`（行情 K 线详情）<br>`docs/preview-pick-list.png`（选股结果）<br>`docs/preview-pick-detail.png`（个股详情）<br>`docs/preview-pick-only.png`（只看入选）<br>`docs/preview-market-debug.png`（行情自检）<br>`docs/preview-manage-source.png`（数据源页）<br>`docs/preview-manage-pool.png`（股票池）<br>`docs/preview-manage-strategy.png`（策略）<br>`docs/preview-market-custom.png`（自定义源接管报价）<br>`docs/preview-manage-source-json.png`（JSON 协议源）<br>`docs/preview-manage-cookie.png`（雪球凭证）<br>`docs/preview-manage-confirm.png`（删除确认） |
+| M21 设计 | `docs/design/DS-20261225-01-M21-尾盘战法.md` |
+| 界面截图 | `docs/preview-m21-tail-page.png`（尾盘页：范围、定时、四组参数与上次扫描结论）<br>`docs/preview-m21-tail-params.png`（选股组展开：左标签 + 右输入框，一屏 11 个字段）<br>`docs/preview-m21-tail-detail.png`（逐票展开：四段得分与八条判定理由）<br>`docs/preview-m21-tail-notify.png`（通知栏：尾盘扫描结论与次日处置建议）<br>`docs/preview-m20-strategy-allpools.png`（选股页「所有股票池」合并 11 只并逐票给分）<br>`docs/preview-m20-strategy-restart.png`（杀进程重启后仍显示上次运行时间与得分）<br>`docs/preview-m20-quotes-snap.png`（行情页每行副标题为上次策略摘要、指数条单行）<br>`docs/preview-m20-snapshot-detail.png`（只有快照时的轻量明细弹窗）<br>`docs/preview-m19-quotes.png`（行情页只剩「所有股票池 / 单池」两类范围）<br>`docs/preview-m19-strategy-idle.png`（选股页选中池即列池内股票）<br>`docs/preview-m19-strategy.png`（运行后每行补得分与信号）<br>`docs/preview-m19-profile.png`（我的页四项统计单行四格）<br>`docs/preview-m19-add-online.png`（拼音搜到光迅科技，在线兜底）<br>`docs/preview-m18-quotes-all.png`（行情页全部A股首屏 200 只）<br>`docs/preview-m18-quotes-pool.png`（行情页切到自建池）<br>`docs/preview-m18-strategy-pool.png`（选股页紧凑标签与选池预览）<br>`docs/preview-m18-strategy-run.png`（运行结果默认概况）<br>`docs/preview-m18-strategy-details.png`（详情展开）<br>`docs/preview-m18-manage-source.png`（管理中心·数据源紧凑）<br>`docs/preview-m18-manage-strategy.png`（管理中心·策略折叠）<br>`docs/preview-m18-manage-cache.png`（管理中心·缓存紧凑统计）<br>`docs/preview-m18-profile-lastrun.png`（我的页最近运行即时刷新）<br>`docs/preview-m17-profile-badge.png`（我的页「发现新版本」提示）<br>`docs/preview-m17-update-default.png`（默认地址回填与自动检查开关）<br>`docs/preview-m17-update-check.png`（手动检查发现新版本）<br>`docs/preview-m17-autocheck-off.png`（关闭自动检查）<br>`docs/preview-m17-release-update.png`（交付包升级页，地址为空）<br>`docs/preview-m16-pool-list.png`（池卡片极简）<br>`docs/preview-m16-pool-settings.png`（池设置弹窗）<br>`docs/preview-m16-pool-detail.png`（池内页）<br>`docs/preview-m16-add-new.png`（多选添加提示）<br>`docs/preview-m16-update-page.png`（升级页）<br>`docs/preview-m16-update-found.png`（发现新版本）<br>`docs/preview-m16-update-downloaded.png`（下载并校验摘要）<br>`docs/preview-m16-system-installer.png`（系统「更新此应用」确认）<br>`docs/preview-m16-upgraded-home.png`（覆盖升级后数据完整）<br>`docs/preview-m15-icon-1024.png`（应用图标方版）<br>`docs/preview-m15-icon-round-1024.png`（应用图标圆版）<br>`docs/preview-m15-launcher.png`（应用抽屉实机）<br>`docs/preview-m15-release-home.png`（release 包行情页）<br>`docs/preview-home-quote.png`（自选行情）<br>`docs/preview-quote-detail.png`（行情 K 线详情）<br>`docs/preview-pick-list.png`（选股结果）<br>`docs/preview-pick-detail.png`（个股详情）<br>`docs/preview-pick-only.png`（只看入选）<br>`docs/preview-market-debug.png`（行情自检）<br>`docs/preview-manage-source.png`（数据源页）<br>`docs/preview-manage-pool.png`（股票池）<br>`docs/preview-manage-strategy.png`（策略）<br>`docs/preview-market-custom.png`（自定义源接管报价）<br>`docs/preview-manage-source-json.png`（JSON 协议源）<br>`docs/preview-manage-cookie.png`（雪球凭证）<br>`docs/preview-manage-confirm.png`（删除确认） |
 | 系统测试用例库 | `tests/system/cases/INDEX.md` |
-| 系统测试报告 | `tests/system/reports/STR-20261224-02-M20.md`（M20）<br>`tests/system/reports/STR-20261224-01-M19.md`（M19）<br>`tests/system/reports/STR-20261223-01-M18.md`（M18）<br>`tests/system/reports/STR-20261220-02-M17.md`（M17）<br>`tests/system/reports/STR-20261220-01-M16.md`（M16）<br>`tests/system/reports/STR-20261219-01-M15.md`（M15）<br>`tests/system/reports/STR-20261216-01-M14.md`（M14）<br>`tests/system/reports/STR-20261206-01-M13.md`（M13）<br>`tests/system/reports/STR-20261205-03-M12.md`（M12）<br>`tests/system/reports/STR-20261205-02-M11.md`（M11）<br>`tests/system/reports/STR-20261205-01-M10.md`（M10）<br>`tests/system/reports/STR-20261203-01-M9.md`（M9）<br>`tests/system/reports/STR-20261202-02-M8.md`（M8）<br>`tests/system/reports/STR-20261202-01-M7.md`（M7）<br>`tests/system/reports/STR-20261201-01-M6.md`（M6）<br>`tests/system/reports/STR-20261130-01-M5.md`（M5）<br>`tests/system/reports/STR-20261129-01-M4.md`（M4）<br>`tests/system/reports/STR-20261127-02-M3B.md`（M3B）<br>`tests/system/reports/STR-20261127-01-M3A.md`（M3A）<br>`tests/system/reports/STR-20261125-01-M2R.md`（M2 修订）<br>`tests/system/reports/STR-20261123-01-M2.md`（M2）<br>`tests/system/reports/STR-20261121-01-M1.md`（M1） |
+| 系统测试报告 | `tests/system/reports/STR-20261225-01-M21.md`（M21）<br>`tests/system/reports/STR-20261224-02-M20.md`（M20）<br>`tests/system/reports/STR-20261224-01-M19.md`（M19）<br>`tests/system/reports/STR-20261223-01-M18.md`（M18）<br>`tests/system/reports/STR-20261220-02-M17.md`（M17）<br>`tests/system/reports/STR-20261220-01-M16.md`（M16）<br>`tests/system/reports/STR-20261219-01-M15.md`（M15）<br>`tests/system/reports/STR-20261216-01-M14.md`（M14）<br>`tests/system/reports/STR-20261206-01-M13.md`（M13）<br>`tests/system/reports/STR-20261205-03-M12.md`（M12）<br>`tests/system/reports/STR-20261205-02-M11.md`（M11）<br>`tests/system/reports/STR-20261205-01-M10.md`（M10）<br>`tests/system/reports/STR-20261203-01-M9.md`（M9）<br>`tests/system/reports/STR-20261202-02-M8.md`（M8）<br>`tests/system/reports/STR-20261202-01-M7.md`（M7）<br>`tests/system/reports/STR-20261201-01-M6.md`（M6）<br>`tests/system/reports/STR-20261130-01-M5.md`（M5）<br>`tests/system/reports/STR-20261129-01-M4.md`（M4）<br>`tests/system/reports/STR-20261127-02-M3B.md`（M3B）<br>`tests/system/reports/STR-20261127-01-M3A.md`（M3A）<br>`tests/system/reports/STR-20261125-01-M2R.md`（M2 修订）<br>`tests/system/reports/STR-20261123-01-M2.md`（M2）<br>`tests/system/reports/STR-20261121-01-M1.md`（M1） |
 
 ## 下一步
 

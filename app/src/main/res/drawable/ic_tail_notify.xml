@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 通知栏小图标：白色实心 K 线（两只蜡烛 + 一根钉子），系统会按通知栏色调重新着色 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M6,4h2v3h-2zM6.5,8h1v4h-1zM6,13h2v3h-2zM6.5,17h1v3h-1z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M16,3h2v4h-2zM16.5,8h1v3h-1zM16,12h2v6h-2zM16.5,19h1v2h-1z" />
+</vector>

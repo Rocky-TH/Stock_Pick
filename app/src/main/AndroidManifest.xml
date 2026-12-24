@@ -4,6 +4,10 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- 应用内升级：下载好的 APK 交给系统安装器，覆盖安装同签名同包名的新版本 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 尾盘战法的结果提示：Android 13 起为运行时权限，页面首次进入时申请 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Worker 到期唤醒：WorkManager 用 JobScheduler，这里声明唤醒锁让 14:30/09:30 的定时不被省电掐掉 -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- 升级清单与安装包常由内网/本机静态服务器托管（http://192.168.x.x:port/update.json），
          Android 9 起默认禁明文，这里放开；页面上会提示 http 不加密、能用 https 就用 https。 -->

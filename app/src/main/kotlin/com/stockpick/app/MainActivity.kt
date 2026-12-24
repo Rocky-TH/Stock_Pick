@@ -1,5 +1,6 @@
 package com.stockpick.app
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -37,6 +38,12 @@ import com.stockpick.app.strategy.StrategyRunner
 import com.stockpick.app.strategy.StrategyScreen
 import com.stockpick.app.sync.MarketSyncService
 import com.stockpick.app.sync.SyncScheduler
+import com.stockpick.app.tail.TailNotifier
+import com.stockpick.app.tail.TailRunner
+import com.stockpick.app.tail.TailScheduler
+import com.stockpick.app.tail.TailScreen
+import com.stockpick.app.tail.TailStore
+import com.stockpick.app.tail.TailUiDeps
 import com.stockpick.app.update.AutoUpdateChecker
 import com.stockpick.app.update.UpdateDeps
 import com.stockpick.app.update.UpdateManager
@@ -56,6 +63,7 @@ import com.stockpick.core.designsystem.StockColors
 import com.stockpick.core.designsystem.StockPickTheme
 import com.stockpick.domain.manage.repository.ManageRepository
 import com.stockpick.domain.market.router.SourceRouter
+import com.stockpick.domain.market.spi.IntradaySource
 import com.stockpick.domain.market.spi.QuoteTransport
 import com.stockpick.domain.market.spi.StockProfileSource
 import com.stockpick.domain.market.spi.StockUniverse
@@ -66,8 +74,14 @@ import javax.inject.Inject
 
 private const val OUTER_DIVIDER = 0.5
 
-/** 底部第 4 个页签「我的」：回到这一页时重读最近一次运行记录。 */
-private const val PROFILE_PAGE = 3
+/** 底部第 5 个页签「我的」：回到这一页时重读最近一次运行记录。 */
+private const val PROFILE_PAGE = 4
+
+/** 底部第 3 个页签「尾盘」：通知点开直达这里。 */
+private const val TAIL_PAGE = 2
+
+/** 底部第 4 个页签「持仓」。 */
+private const val HOLDINGS_PAGE = 3
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -104,14 +118,30 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var details: MarketDetailRepository
 
+    @Inject
+    lateinit var intradaySource: IntradaySource
+
+    @Inject
+    lateinit var tailScheduler: TailScheduler
+
+    /** 通知点开尾盘页的标记：onCreate 与 onNewIntent 都会置位，Compose 里消费后清零。 */
+    private val openTail = mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        openTail.value = intent?.getBooleanExtra(TailNotifier.EXTRA_OPEN_TAIL, false) == true
         val debug = BuildConfig.DEBUG
         setContent {
             StockPickTheme {
                 AppRoot(debug)
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(TailNotifier.EXTRA_OPEN_TAIL, false)) openTail.value = true
     }
 
     /** 同花顺式外壳：顶部指数条 + 内容区 + 底部 tab；管理页与自检页作为整页覆盖弹出。 */
@@ -143,12 +173,27 @@ class MainActivity : ComponentActivity() {
         }
         var symbolSnaps by remember { mutableStateOf<Map<String, SymbolSnapshot>>(emptyMap()) }
         val runner = remember { StrategyRunner(manageRepository, stockUniverse, klineSource, stockProfiles) }
+        // 尾盘战法：运行器 + 落盘 + 排程；池列表跟着 manageState 变，页面 chip 才能及时出现新池
+        val tailRunner = remember {
+            TailRunner(manageRepository, stockUniverse, klineSource, stockProfiles, intradaySource)
+        }
+        val tailStore = remember { TailStore(File(applicationContext.filesDir, TailStore.DIR)) }
         val holdingDeps = remember { HoldingDeps(manageRepository, sourceRouter, stockUniverse, klineSource, details) }
         val manageState by manageRepository.state.collectAsState()
+        val tailUi = remember(tailRunner, manageState.pools) {
+            TailUiDeps(tailRunner, tailStore, tailScheduler, manageState.pools)
+        }
         val holdings = remember(manageState.holdings) {
             manageState.holdings.associate { it.symbol to it.costPrice }
         }
         var page by remember { mutableStateOf(0) }
+        // 通知点开：MainActivity 是 singleTop，onNewIntent 只置标记，这里统一切页
+        LaunchedEffect(openTail.value) {
+            if (openTail.value) {
+                page = TAIL_PAGE
+                openTail.value = false
+            }
+        }
         // 行情页看哪个范围：所有股票池 / 某个股票池；切 tab 回来保持不变
         var quoteScope by rememberSaveable { mutableStateOf(SCOPE_POOLS) }
         var managerTab by remember { mutableStateOf<ManageTab?>(null) }
@@ -165,7 +210,9 @@ class MainActivity : ComponentActivity() {
         }
         var lastRun by remember { mutableStateOf<RunRecord?>(null) }
         val deps = remember { QuoteDeps(sourceRouter, stockUniverse, klineSource, details) }
-        val tabs = remember { listOf(BottomTab("行情"), BottomTab("选股"), BottomTab("持仓"), BottomTab("我的")) }
+        val tabs = remember {
+            listOf(BottomTab("行情"), BottomTab("选股"), BottomTab("尾盘"), BottomTab("持仓"), BottomTab("我的"))
+        }
         // 每次切换页面重读一次逐票快照：选股页刚跑完，切到行情页就能看到每只票上次的得分
         LaunchedEffect(page) {
             symbolSnaps = runCatching { symbolStore.load() }.getOrDefault(emptyMap())
@@ -199,14 +246,18 @@ class MainActivity : ComponentActivity() {
                         router = sourceRouter,
                         symbols = symbolStore,
                     )
-                    page == 2 -> HoldingsScreen(holdingDeps, Modifier.fillMaxSize())
+                    page == 2 -> TailScreen(
+                        deps = tailUi,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    page == HOLDINGS_PAGE -> HoldingsScreen(holdingDeps, Modifier.fillMaxSize())
                     else -> ProfileScreen(
                         snapshot = manageState,
                         lastRun = lastRun,
                         options = com.stockpick.app.ui.ProfileOptions(
                             debug = debug,
                             actions = ProfileActions(
-                                onHoldings = { page = 2 },
+                                onHoldings = { page = HOLDINGS_PAGE },
                                 onManager = { tab -> managerTab = tab },
                                 onInspect = { inspecting = true },
                                 onUpdate = { updating = true },
