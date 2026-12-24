@@ -9,10 +9,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -42,7 +40,12 @@ enum class ResultSort(val label: String) {
 /** 池内股票最多列这么多行：再多就进「我的 → 股票池」看，避免一次渲染几千行。 */
 internal const val MAX_POOL_ROWS = 300
 
-/** 选股页的全部可变状态；不引 ViewModel，页面重建时随 remember 一起销毁。 */
+/**
+ * 选股页的全部可变状态。
+ *
+ * 实例由 `MainActivity` 的 `remember` 持有：切到行情页/尾盘页再切回来，本次运行的逐票结论还在，
+ * 不用重跑；页面自己的组合树被拆掉不影响这份状态。
+ */
 @Suppress("TooManyFunctions") // 页面状态：选择项、开关、运行、池内清单、折叠状态都挂在这一个状态类上
 class StrategyUiState(
     private val runner: StrategyRunner,
@@ -344,21 +347,14 @@ internal const val DEFAULT_LIMIT = 100
 internal const val FULL_POOL = 0
 private const val MAX_HISTORY_CODES = 800
 
-@Suppress("LongParameterList") // 运行器 + 历史 + 布局 + 详情取数 + 报价路由 + 逐票快照，都是页面直接用的门面
+@Suppress("LongParameterList") // 状态（由外置保留，切页不丢）+ 布局 + 详情取数，都是页面直接用的门面
 @Composable
 fun StrategyScreen(
-    runner: StrategyRunner,
-    history: RunHistoryStore,
+    state: StrategyUiState,
     modifier: Modifier = Modifier,
     details: MarketDetailRepository? = null,
-    router: SourceRouter? = null,
-    symbols: SymbolResultStore? = null,
 ) {
-    val state = remember(runner, history, router, symbols) {
-        StrategyUiState(runner, history, router, System::currentTimeMillis, symbols)
-    }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) { state.load() }
 
     Column(modifier = modifier.fillMaxSize().background(StockColors.Background)) {
         StrategyToolbar(state, onRun = { state.start(scope) }, onSelectPool = { state.selectPool(it, scope) })

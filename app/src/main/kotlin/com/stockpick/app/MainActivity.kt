@@ -36,6 +36,7 @@ import com.stockpick.app.strategy.SymbolResultStore
 import com.stockpick.app.strategy.SymbolSnapshot
 import com.stockpick.app.strategy.StrategyRunner
 import com.stockpick.app.strategy.StrategyScreen
+import com.stockpick.app.strategy.StrategyUiState
 import com.stockpick.app.sync.MarketSyncService
 import com.stockpick.app.sync.SyncScheduler
 import com.stockpick.app.tail.TailNotifier
@@ -210,6 +211,11 @@ class MainActivity : ComponentActivity() {
         }
         var lastRun by remember { mutableStateOf<RunRecord?>(null) }
         val deps = remember { QuoteDeps(sourceRouter, stockUniverse, klineSource, details) }
+        // 选股页状态提到这里：切到行情页/尾盘页再切回来，本次运行的逐票结论仍在，不用重跑
+        val strategyUi = remember(runner, history, sourceRouter, symbolStore) {
+            StrategyUiState(runner, history, sourceRouter, System::currentTimeMillis, symbolStore)
+        }
+        LaunchedEffect(strategyUi) { strategyUi.load() }
         val tabs = remember {
             listOf(BottomTab("行情"), BottomTab("选股"), BottomTab("尾盘"), BottomTab("持仓"), BottomTab("我的"))
         }
@@ -239,12 +245,9 @@ class MainActivity : ComponentActivity() {
                         holdings = holdings,
                     )
                     page == 1 -> StrategyScreen(
-                        runner = runner,
-                        history = history,
+                        state = strategyUi,
                         modifier = Modifier.fillMaxSize(),
                         details = details,
-                        router = sourceRouter,
-                        symbols = symbolStore,
                     )
                     page == 2 -> TailScreen(
                         deps = tailUi,

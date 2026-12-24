@@ -6,17 +6,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stockpick.core.designsystem.StockColors
@@ -26,18 +29,20 @@ import com.stockpick.domain.market.spi.UniverseEntry
 import com.stockpick.domain.strategy.model.StrategyResult
 import java.util.Locale
 
-private const val ROW_HEIGHT = 40
+private const val ROW_HEIGHT = 36
 private const val HEADER_FONT = 10
 private const val NAME_FONT = 12
+private const val NAME_LINE = 14
+private const val SUB_LINE = 11
 private const val PRICE_FONT = 13
 private const val SIGNAL_FONT = 9
 private const val PERCENT = 100.0
 private const val SCORE_STRONG = 80.0
 private const val SCORE_MID = 60.0
-private const val W_NAME = 1.5f
-private const val W_PRICE = 0.9f
+private const val W_NAME = 1.25f
+private const val W_PRICE = 1.0f
 private const val W_SCORE = 0.7f
-private const val W_SIGNAL = 1.1f
+private const val W_SIGNAL = 1.9f
 
 /** 单元格样式：权重 + 字号，避免每个格子都传两遍数字。 */
 private class CellStyle(val weight: Float, val fontSize: Int)
@@ -105,9 +110,10 @@ internal fun PoolRow(data: PoolRowData, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(ROW_HEIGHT.dp)
+            // heightIn 而不是 height：系统字体放大时行高跟着长，不把副标题切一半
+            .heightIn(min = ROW_HEIGHT.dp)
             .then(if (result == null && snap == null) Modifier else Modifier.clickable(onClick = onClick))
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         NameCell(data, passed)
@@ -135,6 +141,7 @@ private fun RowScope.NameCell(data: PoolRowData, passed: Boolean) {
             text = data.entry.name.ifBlank { data.entry.symbol },
             color = if (passed) StockColors.Accent else StockColors.Text,
             fontSize = NAME_STYLE.fontSize.sp,
+            lineHeight = NAME_LINE.sp,
             fontWeight = if (passed) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -144,55 +151,83 @@ private fun RowScope.NameCell(data: PoolRowData, passed: Boolean) {
             val cost = money(result.costPrice ?: 0.0)
             "持 @$cost ${String.format(Locale.CHINA, "%+.1f%%", it)}"
         }
-        val sub = costLine ?: data.snap?.let { "上次 ${it.timeText}" } ?: data.entry.symbol
+        // 名称列收窄后放不下「上次 12-25 00:52」，时间本身够读；表头和底部提示都说明了这是上次的结论
+        val sub = costLine ?: data.snap?.timeText ?: data.entry.symbol
         Text(
             text = sub,
             color = if (result?.costPrice != null) priceColor(result.pnlPct ?: 0.0) else StockColors.SubText,
             fontSize = HEADER_FONT.sp,
+            lineHeight = SUB_LINE.sp,
             maxLines = 1,
         )
     }
 }
 
+/**
+ * 表格里的数字列不吃系统字体放大：列宽是按 1.0 配死的，`font_scale` 一调大，
+ * 「1526.75」就被裁成「1526.」。名称列仍跟随系统设置，保持可读性。
+ */
+private const val CELL_FONT_SCALE = 1.0f
+
 @Composable
 private fun RowScope.CellText(text: String, color: Color, style: CellStyle) {
-    Text(
-        text = text,
-        color = color,
-        fontSize = style.fontSize.sp,
-        fontFamily = FontFamily.Monospace,
-        fontWeight = if (style.weight == W_SCORE) FontWeight.SemiBold else FontWeight.Normal,
-        maxLines = 1,
-        modifier = Modifier.weight(style.weight),
-    )
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, CELL_FONT_SCALE)) {
+        Text(
+            text = text,
+            color = color,
+            fontSize = style.fontSize.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = if (style.weight == W_SCORE) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1,
+            // 右对齐的数字紧贴下一列，留 4dp 尾巴，1526.75 与 -0.59% 才不会糊在一起
+            modifier = Modifier.weight(style.weight).padding(end = 4.dp),
+        )
+    }
 }
 
-/** 信号列：入选/未入选 + 命中的标签；什么都没跑过时给个占位。 */
+/** 概览只留第一句：整串「量比…；换手率…」在 36dp 的行里必然被截断，不如自己收口。 */
+private const val NOTE_MAX = 12
+
+private fun compactNote(raw: String): String {
+    val first = raw.replace(" ", "").replace("\n", "").substringBefore("；")
+    return if (first.length <= NOTE_MAX) first else first.take(NOTE_MAX - 1) + "…"
+}
+
+/** 信号列：一行放「入选/未入选 · 原因」，两行叠着会把行高撑起来。 */
 @Composable
 private fun RowScope.SignalCell(result: StrategyResult?, snap: SymbolSnapshot?) {
-    Column(modifier = Modifier.weight(SIGNAL_STYLE.weight)) {
-        if (result == null && snap == null) {
-            Text("—", color = StockColors.SubText, fontSize = SIGNAL_STYLE.fontSize.sp)
-            return@Column
-        }
-        val passed = result?.passed ?: (snap?.passed == true)
-        Text(
-            text = if (passed) "入选" else "未入选",
-            color = if (passed) StockColors.Accent else StockColors.SubText,
-            fontSize = SIGNAL_STYLE.fontSize.sp,
-            fontWeight = if (passed) FontWeight.SemiBold else FontWeight.Normal,
-            maxLines = 1,
-        )
-        val note = result?.let { it.signals.joinToString("·") { tag -> tag.label }.ifBlank { it.filterNote.orEmpty() } }
-            ?: snap?.signalText.orEmpty()
-        if (note.isNotBlank()) {
+    if (result == null && snap == null) {
+        Text("—", color = StockColors.SubText, fontSize = SIGNAL_STYLE.fontSize.sp)
+        return
+    }
+    val passed = result?.passed ?: (snap?.passed == true)
+    val note = result?.let { it.signals.joinToString("·") { tag -> tag.label }.ifBlank { it.filterNote.orEmpty() } }
+        ?: snap?.signalText.orEmpty()
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, CELL_FONT_SCALE)) {
+        Row(modifier = Modifier.weight(SIGNAL_STYLE.weight), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = note,
-                color = StockColors.SubText,
-                fontSize = SIGNAL_FONT.sp,
+                text = if (passed) "入选" else "未入选",
+                color = if (passed) StockColors.Accent else StockColors.SubText,
+                fontSize = SIGNAL_STYLE.fontSize.sp,
+                lineHeight = SUB_LINE.sp,
+                fontWeight = if (passed) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                softWrap = false,
             )
+            if (note.isNotBlank()) {
+                Text(
+                    text = "·${compactNote(note)}",
+                    color = StockColors.SubText,
+                    fontSize = SIGNAL_FONT.sp,
+                    lineHeight = SUB_LINE.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 1.dp),
+                )
+            }
         }
     }
 }

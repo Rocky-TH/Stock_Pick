@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,9 +23,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stockpick.core.common.Outcome
@@ -44,11 +47,18 @@ private val INDEX_NAMES = mapOf(
 )
 private const val REFRESH_MS = 15_000L
 private const val INDEX_NAME_FONT = 9
-private const val INDEX_VALUE_FONT = 12
-private const val INDEX_PERCENT_FONT = 9
-private const val CELL_GAP = 3
-private const val INDEX_PAD_V = 5
+private const val INDEX_VALUE_FONT = 11
+private const val INDEX_PERCENT_FONT = 8
+private const val CELL_GAP = 2
+private const val INDEX_PAD_V = 4
+private const val INDEX_PAD_H = 6
 private const val PERCENT = 100.0
+
+/**
+ * 指数条不吃系统字体放大：三列本来就挤，`font_scale` 一调大，点位会被挤到只剩一半。
+ * 这里把字体缩放钉在 1.0，字号只由代码里的 sp 决定。
+ */
+private const val INDEX_FONT_SCALE = 1.0f
 
 /**
  * 同花顺式顶部指数条：深色底、三列点位、红涨绿跌。
@@ -66,16 +76,19 @@ fun IndexBar(router: SourceRouter, modifier: Modifier = Modifier) {
             delay(REFRESH_MS)
         }
     }
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(StockColors.IndexBg)
-            .padding(vertical = INDEX_PAD_V.dp, horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        INDEX_CODES.forEachIndexed { index, code ->
-            // 三列等宽 + 列内单行：点位位数再多也不会换行，整条高度恒定
-            IndexCell(INDEX_NAMES.getValue(code), quotes[code], Modifier.weight(1f), index > 0)
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, INDEX_FONT_SCALE)) {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .background(StockColors.IndexBg)
+                .padding(vertical = INDEX_PAD_V.dp, horizontal = INDEX_PAD_H.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            INDEX_CODES.forEachIndexed { index, code ->
+                // 三列等宽 + 列内单行：点位位数再多也不会换行，整条高度恒定
+                IndexCell(INDEX_NAMES.getValue(code), quotes[code], Modifier.weight(1f), index > 0)
+            }
         }
     }
 }
@@ -87,7 +100,7 @@ private fun IndexCell(name: String, quote: Quote?, modifier: Modifier, divider: 
     val change = if (quote == null || quote.prevClose <= 0.0) 0.0 else (quote.last / quote.prevClose - 1.0) * PERCENT
     val color = priceColor(change)
     Row(
-        modifier = modifier.padding(start = if (divider) 6.dp else 0.dp),
+        modifier = modifier.padding(start = if (divider) 4.dp else 0.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
