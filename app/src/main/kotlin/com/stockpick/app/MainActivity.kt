@@ -31,6 +31,8 @@ import com.stockpick.app.manage.XueqiuCookieStore
 import com.stockpick.app.storage.StockDatabase
 import com.stockpick.app.strategy.RunHistoryStore
 import com.stockpick.app.strategy.RunRecord
+import com.stockpick.app.strategy.SymbolResultStore
+import com.stockpick.app.strategy.SymbolSnapshot
 import com.stockpick.app.strategy.StrategyRunner
 import com.stockpick.app.strategy.StrategyScreen
 import com.stockpick.app.sync.MarketSyncService
@@ -134,6 +136,12 @@ class MainActivity : ComponentActivity() {
         val history = remember {
             RunHistoryStore(File(applicationContext.filesDir, "${RunHistoryStore.DIR}/${RunHistoryStore.FILE_NAME}"))
         }
+        // 逐票快照与运行摘要分文件存：两侧页面都要读，切页时重读一次即可
+        val symbolDir = "${RunHistoryStore.DIR}/${SymbolResultStore.FILE_NAME}"
+        val symbolStore = remember {
+            SymbolResultStore(File(applicationContext.filesDir, symbolDir))
+        }
+        var symbolSnaps by remember { mutableStateOf<Map<String, SymbolSnapshot>>(emptyMap()) }
         val runner = remember { StrategyRunner(manageRepository, stockUniverse, klineSource, stockProfiles) }
         val holdingDeps = remember { HoldingDeps(manageRepository, sourceRouter, stockUniverse, klineSource, details) }
         val manageState by manageRepository.state.collectAsState()
@@ -158,8 +166,9 @@ class MainActivity : ComponentActivity() {
         var lastRun by remember { mutableStateOf<RunRecord?>(null) }
         val deps = remember { QuoteDeps(sourceRouter, stockUniverse, klineSource, details) }
         val tabs = remember { listOf(BottomTab("行情"), BottomTab("选股"), BottomTab("持仓"), BottomTab("我的")) }
-        // 每次回到「我的」重读一次，刚跑完的策略才有「最近运行」；跑完就切过来也是新值
+        // 每次切换页面重读一次逐票快照：选股页刚跑完，切到行情页就能看到每只票上次的得分
         LaunchedEffect(page) {
+            symbolSnaps = runCatching { symbolStore.load() }.getOrDefault(emptyMap())
             if (page == PROFILE_PAGE) lastRun = history.load()
         }
 
@@ -178,11 +187,18 @@ class MainActivity : ComponentActivity() {
                     inspecting -> InspectPage(onBack = { inspecting = false })
                     updating -> UpdateScreen(deps = updateDeps, onBack = { updating = false })
                     page == 0 -> QuoteBoard(
-                        input = QuoteBoardInput(deps, manageState.pools),
+                        input = QuoteBoardInput(deps, manageState.pools, symbolSnaps),
                         scope = QuoteScopeState(quoteScope) { quoteScope = it },
                         holdings = holdings,
                     )
-                    page == 1 -> StrategyScreen(runner, history, Modifier.fillMaxSize(), details, sourceRouter)
+                    page == 1 -> StrategyScreen(
+                        runner = runner,
+                        history = history,
+                        modifier = Modifier.fillMaxSize(),
+                        details = details,
+                        router = sourceRouter,
+                        symbols = symbolStore,
+                    )
                     page == 2 -> HoldingsScreen(holdingDeps, Modifier.fillMaxSize())
                     else -> ProfileScreen(
                         snapshot = manageState,

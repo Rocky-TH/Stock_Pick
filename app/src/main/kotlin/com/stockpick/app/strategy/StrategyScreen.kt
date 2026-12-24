@@ -23,6 +23,7 @@ import com.stockpick.core.common.AppError
 import com.stockpick.core.common.Outcome
 import com.stockpick.core.designsystem.StockColors
 import com.stockpick.core.model.Quote
+import com.stockpick.domain.manage.model.PoolKind
 import com.stockpick.domain.manage.model.StockPool
 import com.stockpick.domain.market.paging.QuotePagingPolicy
 import com.stockpick.domain.market.router.SourceRouter
@@ -48,6 +49,7 @@ class StrategyUiState(
     private val history: RunHistoryStore,
     private val router: SourceRouter? = null,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val symbols: SymbolResultStore? = null,
 ) {
     var pools by mutableStateOf<List<StockPool>>(emptyList())
         private set
@@ -93,6 +95,14 @@ class StrategyUiState(
         private set
     var resultsByCode by mutableStateOf<Map<String, StrategyResult>>(emptyMap())
         private set
+
+    /** 逐票上次运行快照（磁盘持久化）：换池、重启后页面照样能显示上次得分与信号。 */
+    var symbolSnaps by mutableStateOf<Map<String, SymbolSnapshot>>(emptyMap())
+        private set
+
+    /** 只有快照、没有本次完整结果时的轻量明细弹窗。 */
+    var snapshotDetail by mutableStateOf<SymbolSnapshot?>(null)
+        private set
     var lastForPool by mutableStateOf<RunRecord?>(null)
         private set
     var previewOpen by mutableStateOf(true)
@@ -102,10 +112,29 @@ class StrategyUiState(
 
     suspend fun load() {
         previous = history.load()
+        // 逐票快照先读出来：页面一进来每只票就有"上次什么时候跑的、得了多少分"
+        symbolSnaps = runCatching { symbols?.load() }.getOrNull().orEmpty()
         pools = runner.pools()
-        if (selectedPoolId == null) selectedPoolId = pools.firstOrNull()?.id
+        if (selectedPoolId == null) selectedPoolId = defaultSelection()
         loadPoolContext()
     }
+
+    /** 默认落在「所有股票池」：用户建池就是为了整体跑一遍；一个自建池都没有才退回第一个池。 */
+    private fun defaultSelection(): String? =
+        if (customPools.isEmpty()) pools.firstOrNull()?.id else StrategyRunner.ALL_POOLS_ID
+
+    /** 参与「所有股票池」的自建池（内置范围池不算，否则会退化成全市场）。 */
+    val customPools: List<StockPool> get() = pools.filter { it.kind == PoolKind.CUSTOM }
+
+    val isAllPools: Boolean get() = selectedPoolId == StrategyRunner.ALL_POOLS_ID
+
+    /** 当前范围的名字：所有股票池 / 某个池 / 空。 */
+    val scopeName: String
+        get() = if (isAllPools) {
+            StrategyRunner.ALL_POOLS_NAME
+        } else {
+            pools.firstOrNull { it.id == selectedPoolId }?.name.orEmpty()
+        }
 
     fun selectPool(id: String, scope: CoroutineScope) {
         if (running || id == selectedPoolId) return
@@ -152,8 +181,14 @@ class StrategyUiState(
         detail = result
     }
 
+    /** 只有上次快照时点任意一行：打开轻量明细（运行时间、得分、信号、命中提示）。 */
+    fun openSnapshot(snap: SymbolSnapshot) {
+        snapshotDetail = snap
+    }
+
     fun closeDetail() {
         detail = null
+        snapshotDetail = null
     }
 
     suspend fun barsOf(code: String): List<DailyBar> = runner.barsOf(code)
@@ -188,8 +223,9 @@ class StrategyUiState(
     }
 
     private suspend fun saveRecord(report: RunReport, poolId: String) {
+        val ranAt = clock()
         val record = RunRecord(
-            ranAt = clock(),
+            ranAt = ranAt,
             poolName = report.poolName,
             analyzed = report.analyzed,
             picked = report.picked,
@@ -201,20 +237,26 @@ class StrategyUiState(
         history.save(record)
         previous = record
         lastForPool = record
+        // 逐票结果同步落盘：换池、重启、切到行情页都还能看到"上次跑的结论与时间"
+        val store = symbols ?: return
+        val batch = SymbolRunBatch(report.results, ranAt, poolId, report.poolName)
+        symbolSnaps = runCatching { store.merge(symbolSnaps, batch) }.getOrDefault(symbolSnaps)
     }
 
     /**
      * 读池内成分 + 报价 + 该池上次运行记录。
      *
      * 报价按 50 一批取前 [MAX_POOL_ROWS] 只；池再大也只到上限，不让"选一下池"变成一次全池风暴。
+     * 选中「所有股票池」时先把各自建池的代码合并去重，再走同一条取数路径。
      */
     private suspend fun loadPoolContext() {
-        val pool = pools.firstOrNull { it.id == selectedPoolId }
+        val pool = if (isAllPools) runner.mergedPool(pools) else pools.firstOrNull { it.id == selectedPoolId }
         if (pool == null) {
             poolRows = emptyList()
             poolQuotes = emptyMap()
             poolTotal = 0
             lastForPool = null
+            poolNote = if (isAllPools && customPools.isEmpty()) "还没有自建股票池：到「我的 → 股票池」新建并添加股票" else null
             return
         }
         poolNote = null
@@ -247,19 +289,37 @@ class StrategyUiState(
         get() = (filteredPool().size - MAX_POOL_ROWS).coerceAtLeast(0)
 
     private fun filteredPool(): List<UniverseEntry> {
-        val picked = onlyPicked && report != null
-        val rows = if (picked) poolRows.filter { resultsByCode[it.symbol]?.passed == true } else poolRows
-        return when {
-            report == null -> rows
-            sort == ResultSort.SCORE -> rows.sortedWith(
-                compareByDescending<UniverseEntry> { resultsByCode[it.symbol]?.score ?: -1.0 }.thenBy { it.symbol },
+        // 只按"有没有结论"分支：本次跑过用内存结果，只有上次快照就用快照，两处口径一致
+        val picked = onlyPicked && hasAnyResult
+        val rows = if (picked) poolRows.filter { passedOf(it.symbol) } else poolRows
+        if (!hasAnyResult) return rows
+        return when (sort) {
+            ResultSort.SCORE -> rows.sortedWith(
+                compareByDescending<UniverseEntry> { scoreOf(it.symbol) }.thenBy { it.symbol },
             )
-            else -> rows.sortedWith(
-                compareByDescending<UniverseEntry> { resultsByCode[it.symbol]?.changePct ?: Double.MIN_VALUE }
-                    .thenBy { it.symbol },
+            ResultSort.CHANGE -> rows.sortedWith(
+                compareByDescending<UniverseEntry> { changeOfRow(it.symbol) }.thenBy { it.symbol },
             )
         }
     }
+
+    /** 本次结果优先，其次上次快照；都没有就返回 -1（排序时沉底）。 */
+    private fun scoreOf(code: String): Double =
+        resultsByCode[code]?.score ?: symbolSnaps[code]?.score ?: -1.0
+
+    private fun passedOf(code: String): Boolean =
+        resultsByCode[code]?.passed ?: (symbolSnaps[code]?.passed == true)
+
+    private fun changeOfRow(code: String): Double =
+        resultsByCode[code]?.changePct ?: symbolSnaps[code]?.changePct ?: Double.MIN_VALUE
+
+    /** 池内有多少只带上次快照：页脚据此区分"从来没跑过"和"上次跑过、这次还没跑"。 */
+    val snapCount: Int
+        get() = poolRows.count { symbolSnaps.containsKey(it.symbol) }
+
+    /** 池内有没有可用的结论（本次或上次）：决定要不要排序、要不要开「只看入选」。 */
+    private val hasAnyResult: Boolean
+        get() = report != null || poolRows.any { symbolSnaps.containsKey(it.symbol) }
 
     /** 进度条用确定比例，避免"文字 36% 但条子只有一小段"的错觉。 */
     val ratio: Float
@@ -284,7 +344,7 @@ internal const val DEFAULT_LIMIT = 100
 internal const val FULL_POOL = 0
 private const val MAX_HISTORY_CODES = 800
 
-@Suppress("LongParameterList") // 运行器 + 历史 + 布局 + 详情取数 + 报价路由，都是页面直接用的门面
+@Suppress("LongParameterList") // 运行器 + 历史 + 布局 + 详情取数 + 报价路由 + 逐票快照，都是页面直接用的门面
 @Composable
 fun StrategyScreen(
     runner: StrategyRunner,
@@ -292,8 +352,11 @@ fun StrategyScreen(
     modifier: Modifier = Modifier,
     details: MarketDetailRepository? = null,
     router: SourceRouter? = null,
+    symbols: SymbolResultStore? = null,
 ) {
-    val state = remember(runner, history, router) { StrategyUiState(runner, history, router) }
+    val state = remember(runner, history, router, symbols) {
+        StrategyUiState(runner, history, router, System::currentTimeMillis, symbols)
+    }
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { state.load() }
 
@@ -307,9 +370,13 @@ fun StrategyScreen(
                 item { PoolFilterRow(state) }
                 item { PoolTableHeader() }
                 items(state.poolView, key = { it.symbol }) { entry ->
+                    val result = state.resultsByCode[entry.symbol]
+                    val snap = state.symbolSnaps[entry.symbol]
                     PoolRow(
-                        data = PoolRowData(entry, state.poolQuotes[entry.symbol], state.resultsByCode[entry.symbol]),
-                        onClick = { result -> state.openDetail(result) },
+                        data = PoolRowData(entry, state.poolQuotes[entry.symbol], result, snap),
+                        onClick = {
+                            if (result != null) state.openDetail(result) else snap?.let(state::openSnapshot)
+                        },
                     )
                 }
                 item { PoolFooter(state) }
@@ -325,6 +392,7 @@ fun StrategyScreen(
             details = details,
         )
     }
+    state.snapshotDetail?.let { snap -> SnapshotDetailDialog(snap, onDismiss = state::closeDetail) }
 }
 
 @Composable

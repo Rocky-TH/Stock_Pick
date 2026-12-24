@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stockpick.app.detail.MarketDetailRepository
+import com.stockpick.app.strategy.SymbolSnapshot
 import com.stockpick.core.common.Outcome
 import com.stockpick.core.designsystem.StockColors
 import com.stockpick.core.designsystem.priceColor
@@ -55,8 +56,17 @@ internal class QuoteDeps(
 /** 弹窗要展示的标的：代码、名称、当前报价（可能还没刷出来）。 */
 internal data class QuoteTarget(val code: String, val name: String, val quote: Quote?, val cost: Double? = null)
 
-/** 行数据：报价 + 名称 + 可选持仓成本。 */
-internal data class QuoteRowData(val quote: Quote, val name: String, val cost: Double?)
+/**
+ * 行数据：报价 + 名称 + 可选持仓成本 + 可选上次策略快照。
+ *
+ * 快照来自选股页落盘的逐票结果：行情页不必重新跑策略，也能一眼看到"这只票上次跑出多少分、有没有入选"。
+ */
+internal data class QuoteRowData(
+    val quote: Quote,
+    val name: String,
+    val cost: Double?,
+    val snap: SymbolSnapshot? = null,
+)
 
 @Composable
 internal fun QuoteHeaderRow() {
@@ -81,8 +91,6 @@ private fun RowScope.HeaderCell(text: String, weight: Float) {
 internal fun QuoteRow(data: QuoteRowData, onClick: () -> Unit) {
     val quote = data.quote
     val change = changeOf(quote)
-    val cost = data.cost
-    val costChange = cost?.let { (quote.last / it - 1.0) * PERCENT }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -91,20 +99,7 @@ internal fun QuoteRow(data: QuoteRowData, onClick: () -> Unit) {
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(W_NAME)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(data.name, color = StockColors.Text, fontSize = ROW_FONT.sp, maxLines = 1)
-                if (cost != null) HeldTag()
-            }
-            Text(
-                text = costChange?.let {
-                    String.format(Locale.CHINA, "持 @%.2f  %+.1f%%", cost, it)
-                } ?: quote.code,
-                color = costChange?.let(::priceColor) ?: StockColors.SubText,
-                fontSize = SUB_FONT.sp,
-                maxLines = 1,
-            )
-        }
+        QuoteNameCell(data, change)
         QuoteCell(money(quote.last), priceColor(change), PRICE_FONT)
         QuoteCell(String.format(Locale.CHINA, "%+.2f", quote.last - quote.prevClose), priceColor(change), ROW_FONT)
         QuoteCell(String.format(Locale.CHINA, "%+.2f%%", change), priceColor(change), ROW_FONT)
@@ -114,6 +109,33 @@ internal fun QuoteRow(data: QuoteRowData, onClick: () -> Unit) {
         thickness = THIN_DIVIDER.dp,
         modifier = Modifier.padding(start = 10.dp),
     )
+}
+
+/** 名称列：第一行名称（持仓加「持」标），第二行按优先级给持仓成本 / 上次策略 / 代码。 */
+@Composable
+private fun RowScope.QuoteNameCell(data: QuoteRowData, change: Double) {
+    val cost = data.cost
+    val costChange = cost?.let { (data.quote.last / it - 1.0) * PERCENT }
+    Column(modifier = Modifier.weight(W_NAME)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(data.name, color = StockColors.Text, fontSize = ROW_FONT.sp, maxLines = 1)
+            if (cost != null) HeldTag()
+        }
+        val snap = data.snap
+        val sub = costChange?.let {
+            String.format(Locale.CHINA, "持 @%.2f  %+.1f%%", cost, it)
+        } ?: snap?.let(::strategySub) ?: data.quote.code
+        Text(
+            text = sub,
+            color = when {
+                costChange != null -> priceColor(costChange)
+                snap?.passed == true -> StockColors.Accent
+                else -> StockColors.SubText
+            },
+            fontSize = SUB_FONT.sp,
+            maxLines = 1,
+        )
+    }
 }
 
 @Composable
@@ -162,6 +184,12 @@ internal fun QuoteDetail(deps: QuoteDeps, target: QuoteTarget, onDismiss: () -> 
         onDismiss = onDismiss,
         extrasLoader = deps.details::load,
     )
+}
+
+/** 上次策略的一句话：入选打星 + 运行时间 + 得分，控制在副标题一行内。 */
+private fun strategySub(snap: SymbolSnapshot): String {
+    val mark = if (snap.passed) "★" else ""
+    return "$mark${snap.timeText} ${String.format(Locale.CHINA, "%.0f", snap.score)}分"
 }
 
 internal fun changeOf(quote: Quote): Double =

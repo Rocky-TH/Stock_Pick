@@ -52,8 +52,18 @@ private val HEADER_CELL = CellStyle(W_PRICE, HEADER_FONT)
 private val HEADER_SCORE = CellStyle(W_SCORE, HEADER_FONT)
 private val HEADER_SIGNAL = CellStyle(W_SIGNAL, HEADER_FONT)
 
-/** 一行的数据：池内成分 + 可选现价 + 可选上次运行结果（没跑过就是 null）。 */
-internal class PoolRowData(val entry: UniverseEntry, val quote: Quote?, val result: StrategyResult?)
+/**
+ * 一行的数据：池内成分 + 可选现价 + 本次结果 + 上次运行快照。
+ *
+ * 本次跑过用 [result]（带指标，可开完整明细）；只有上次快照时用 [snap]，
+ * 页面上照样显示"什么时候跑的、得分多少、命中哪条信号"，点开是轻量明细。
+ */
+internal class PoolRowData(
+    val entry: UniverseEntry,
+    val quote: Quote?,
+    val result: StrategyResult?,
+    val snap: SymbolSnapshot? = null,
+)
 
 /** 表头：名称/代码、现价、涨幅、得分、信号；当前排序依据标红。 */
 @Composable
@@ -83,29 +93,32 @@ private fun RowScope.HeaderCell(text: String, style: CellStyle) {
     )
 }
 
-/** 池内一行：有结果就补上得分与信号，没跑过（或没分析到）只显示行情，不假装有结论。 */
+/** 池内一行：有结论就补上得分与信号，什么都没跑过只显示行情，不假装有结论。 */
 @Composable
-internal fun PoolRow(data: PoolRowData, onClick: (StrategyResult) -> Unit) {
+internal fun PoolRow(data: PoolRowData, onClick: () -> Unit) {
     val result = data.result
-    val price = data.quote?.last ?: result?.last
-    val change = data.quote?.let { changeOf(it) } ?: result?.changePct
+    val snap = data.snap
+    val price = data.quote?.last ?: result?.last ?: snap?.last
+    val change = data.quote?.let { changeOf(it) } ?: result?.changePct ?: snap?.changePct
+    val score = result?.score ?: snap?.score
+    val passed = result?.passed ?: (snap?.passed == true)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(ROW_HEIGHT.dp)
-            .then(if (result == null) Modifier else Modifier.clickable { onClick(result) })
+            .then(if (result == null && snap == null) Modifier else Modifier.clickable(onClick = onClick))
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        NameCell(data, result)
+        NameCell(data, passed)
         CellText(
             price?.let(::money) ?: "--",
             price?.let { priceColor(change ?: 0.0) } ?: StockColors.SubText,
             PRICE_STYLE,
         )
         CellText(change?.let(::pctText) ?: "--", change?.let(::priceColor) ?: StockColors.SubText, CHANGE_STYLE)
-        CellText(result?.let { String.format(Locale.CHINA, "%.0f", it.score) } ?: "--", scoreColor(result), SCORE_STYLE)
-        SignalCell(result)
+        CellText(score?.let { String.format(Locale.CHINA, "%.0f", it) } ?: "--", scoreColor(score), SCORE_STYLE)
+        SignalCell(result, snap)
     }
     HorizontalDivider(
         color = StockColors.Divider,
@@ -115,20 +128,23 @@ internal fun PoolRow(data: PoolRowData, onClick: (StrategyResult) -> Unit) {
 }
 
 @Composable
-private fun RowScope.NameCell(data: PoolRowData, result: StrategyResult?) {
+private fun RowScope.NameCell(data: PoolRowData, passed: Boolean) {
+    val result = data.result
     Column(modifier = Modifier.weight(NAME_STYLE.weight)) {
         Text(
             text = data.entry.name.ifBlank { data.entry.symbol },
-            color = if (result?.passed == true) StockColors.Accent else StockColors.Text,
+            color = if (passed) StockColors.Accent else StockColors.Text,
             fontSize = NAME_STYLE.fontSize.sp,
-            fontWeight = if (result?.passed == true) FontWeight.SemiBold else FontWeight.Normal,
+            fontWeight = if (passed) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        val sub = result?.pnlPct?.let {
+        // 副标题优先给持仓盈亏，其次点明"这是上次几点跑的"，都没有就显示代码
+        val costLine = result?.pnlPct?.let {
             val cost = money(result.costPrice ?: 0.0)
             "持 @$cost ${String.format(Locale.CHINA, "%+.1f%%", it)}"
-        } ?: data.entry.symbol
+        }
+        val sub = costLine ?: data.snap?.let { "上次 ${it.timeText}" } ?: data.entry.symbol
         Text(
             text = sub,
             color = if (result?.costPrice != null) priceColor(result.pnlPct ?: 0.0) else StockColors.SubText,
@@ -151,22 +167,24 @@ private fun RowScope.CellText(text: String, color: Color, style: CellStyle) {
     )
 }
 
-/** 信号列：入选/未入选 + 命中的标签；没有结果时给出相处建议（先跑一次）。 */
+/** 信号列：入选/未入选 + 命中的标签；什么都没跑过时给个占位。 */
 @Composable
-private fun RowScope.SignalCell(result: StrategyResult?) {
+private fun RowScope.SignalCell(result: StrategyResult?, snap: SymbolSnapshot?) {
     Column(modifier = Modifier.weight(SIGNAL_STYLE.weight)) {
-        if (result == null) {
+        if (result == null && snap == null) {
             Text("—", color = StockColors.SubText, fontSize = SIGNAL_STYLE.fontSize.sp)
             return@Column
         }
+        val passed = result?.passed ?: (snap?.passed == true)
         Text(
-            text = if (result.passed) "入选" else "未入选",
-            color = if (result.passed) StockColors.Accent else StockColors.SubText,
+            text = if (passed) "入选" else "未入选",
+            color = if (passed) StockColors.Accent else StockColors.SubText,
             fontSize = SIGNAL_STYLE.fontSize.sp,
-            fontWeight = if (result.passed) FontWeight.SemiBold else FontWeight.Normal,
+            fontWeight = if (passed) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1,
         )
-        val note = result.signals.joinToString("·") { it.label }.ifBlank { result.filterNote.orEmpty() }
+        val note = result?.let { it.signals.joinToString("·") { tag -> tag.label }.ifBlank { it.filterNote.orEmpty() } }
+            ?: snap?.signalText.orEmpty()
         if (note.isNotBlank()) {
             Text(
                 text = note,
@@ -184,10 +202,10 @@ internal fun changeOf(quote: Quote): Double =
     if (quote.prevClose <= 0.0) 0.0 else (quote.last / quote.prevClose - 1.0) * PERCENT
 
 /** 高分红字、中等深色、偏弱灰字；没跑过就是灰字。 */
-private fun scoreColor(result: StrategyResult?): Color = when {
-    result == null -> StockColors.SubText
-    result.score >= SCORE_STRONG -> StockColors.Accent
-    result.score >= SCORE_MID -> StockColors.Text
+private fun scoreColor(score: Double?): Color = when {
+    score == null -> StockColors.SubText
+    score >= SCORE_STRONG -> StockColors.Accent
+    score >= SCORE_MID -> StockColors.Text
     else -> StockColors.SubText
 }
 

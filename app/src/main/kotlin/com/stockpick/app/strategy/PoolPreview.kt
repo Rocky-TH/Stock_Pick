@@ -35,7 +35,6 @@ private const val TIME_PATTERN = "MM-dd HH:mm"
  */
 @Composable
 internal fun PoolHead(state: StrategyUiState) {
-    val pool = state.pools.firstOrNull { it.id == state.selectedPoolId }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -45,7 +44,7 @@ internal fun PoolHead(state: StrategyUiState) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = if (pool == null) "还没有股票池" else previewHeadline(state, pool.name),
+            text = if (state.scopeName.isBlank()) "还没有股票池" else previewHeadline(state),
             color = StockColors.Text,
             fontSize = NAME_FONT.sp,
             fontWeight = FontWeight.Medium,
@@ -63,9 +62,10 @@ internal fun PoolHead(state: StrategyUiState) {
     HorizontalDivider(color = StockColors.Divider, thickness = THIN_DIVIDER.dp)
 }
 
-/** 标题行：池名 + 只数 + 上次运行的一句话摘要。 */
-private fun previewHeadline(state: StrategyUiState, poolName: String): String {
-    val head = "$poolName · 池内 ${state.poolTotal} 只"
+/** 标题行：范围名 + 池数/只数 + 上次运行的一句话摘要。 */
+private fun previewHeadline(state: StrategyUiState): String {
+    val scope = if (state.isAllPools) "${state.scopeName}（${state.customPools.size} 个池）" else state.scopeName
+    val head = "$scope · 池内 ${state.poolTotal} 只"
     val last = state.lastForPool ?: return "$head · 还没跑过"
     val time = SimpleDateFormat(TIME_PATTERN, Locale.CHINA).format(Date(last.ranAt))
     return "$head · 上次 $time 入选 ${last.picked}/${last.analyzed}"
@@ -112,6 +112,8 @@ internal fun PoolFooter(state: StrategyUiState) {
         when {
             state.pools.isEmpty() -> Hint("到「我的 → 股票池」新建一个池，再用「搜索添加」挑几只股票")
             state.poolTotal == 0 -> Hint("这个池还没有股票：进池用「搜索添加」挑几只再回来")
+            state.report == null && state.snapCount > 0 ->
+                Hint("下面是上次运行的得分与信号：点任意一行看上次明细，点「运行」刷新本轮结果")
             state.report == null -> Hint("还没跑过这个池：点上方「运行」，跑完每只票后面会补上得分与信号")
             else -> Hint("点任意一行看策略明细（评分构成、五类提示、日/周/月 K 线）")
         }

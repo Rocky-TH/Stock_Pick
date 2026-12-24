@@ -5,9 +5,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,6 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stockpick.core.common.Outcome
@@ -40,7 +43,11 @@ private val INDEX_NAMES = mapOf(
     "399006.SZ" to "创业板",
 )
 private const val REFRESH_MS = 15_000L
-private const val INDEX_FONT = 12
+private const val INDEX_NAME_FONT = 9
+private const val INDEX_VALUE_FONT = 12
+private const val INDEX_PERCENT_FONT = 9
+private const val CELL_GAP = 3
+private const val INDEX_PAD_V = 5
 private const val PERCENT = 100.0
 
 /**
@@ -63,37 +70,51 @@ fun IndexBar(router: SourceRouter, modifier: Modifier = Modifier) {
         modifier = modifier
             .fillMaxWidth()
             .background(StockColors.IndexBg)
-            .padding(vertical = 6.dp, horizontal = 10.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+            .padding(vertical = INDEX_PAD_V.dp, horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        INDEX_CODES.forEach { code ->
-            IndexCell(INDEX_NAMES.getValue(code), quotes[code])
+        INDEX_CODES.forEachIndexed { index, code ->
+            // 三列等宽 + 列内单行：点位位数再多也不会换行，整条高度恒定
+            IndexCell(INDEX_NAMES.getValue(code), quotes[code], Modifier.weight(1f), index > 0)
         }
     }
 }
 
+/** 一项指数：名称 + 点位 + 涨跌幅压在同一行，超出时截断点位而不换行。 */
+@Suppress("LongParameterList") // 组合项：指数名 + 报价 + 布局权重 + 是否带前导间距
 @Composable
-private fun IndexCell(name: String, quote: Quote?) {
+private fun IndexCell(name: String, quote: Quote?, modifier: Modifier, divider: Boolean) {
     val change = if (quote == null || quote.prevClose <= 0.0) 0.0 else (quote.last / quote.prevClose - 1.0) * PERCENT
-    Column(horizontalAlignment = Alignment.Start) {
+    val color = priceColor(change)
+    Row(
+        modifier = modifier.padding(start = if (divider) 6.dp else 0.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(
             text = name,
             color = StockColors.IndexSubText,
-            fontSize = INDEX_FONT.sp,
+            fontSize = INDEX_NAME_FONT.sp,
+            maxLines = 1,
+            softWrap = false,
         )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = quote?.let { String.format(Locale.CHINA, "%.2f", it.last) } ?: "--",
-                color = com.stockpick.core.designsystem.priceColor(change),
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-            )
-            Text(
-                text = if (quote == null) "" else String.format(Locale.CHINA, "  %+.2f%%", change),
-                color = com.stockpick.core.designsystem.priceColor(change),
-                fontSize = INDEX_FONT.sp,
-            )
-        }
+        Spacer(Modifier.width(CELL_GAP.dp))
+        Text(
+            text = quote?.let { String.format(Locale.CHINA, "%.2f", it.last) } ?: "--",
+            color = color,
+            fontSize = INDEX_VALUE_FONT.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = if (quote == null) "" else String.format(Locale.CHINA, "%+.2f%%", change),
+            color = color,
+            fontSize = INDEX_PERCENT_FONT.sp,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
 

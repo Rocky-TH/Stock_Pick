@@ -101,6 +101,16 @@ private fun PoolChips(state: StrategyUiState, onSelectPool: (String) -> Unit) {
         return
     }
     LazyRow(horizontalArrangement = Arrangement.spacedBy(COMPACT_GAP.dp)) {
+        // 首枚固定是「所有股票池」：合并各自建池，一次跑完再回来看分池结果
+        if (state.customPools.isNotEmpty()) {
+            item(key = StrategyRunner.ALL_POOLS_ID) {
+                CompactChip(
+                    text = "${StrategyRunner.ALL_POOLS_NAME} ${state.customPools.size}",
+                    selected = state.isAllPools,
+                    onClick = { onSelectPool(StrategyRunner.ALL_POOLS_ID) },
+                )
+            }
+        }
         items(state.pools, key = { it.id }) { pool ->
             CompactChip(
                 text = if (pool.symbols.isEmpty()) pool.name else "${pool.name} ${pool.symbols.size}",

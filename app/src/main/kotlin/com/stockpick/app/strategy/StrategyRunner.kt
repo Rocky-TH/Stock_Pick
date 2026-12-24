@@ -2,6 +2,7 @@ package com.stockpick.app.strategy
 
 import com.stockpick.core.common.AppError
 import com.stockpick.core.common.Outcome
+import com.stockpick.domain.manage.model.ManageSnapshot
 import com.stockpick.domain.manage.model.PoolKind
 import com.stockpick.domain.manage.model.StockPool
 import com.stockpick.domain.manage.repository.ManageRepository
@@ -49,8 +50,24 @@ class StrategyRunner(
     suspend fun pools(): List<StockPool> = repository.state.value.pools
 
     /**
+     * 把选股页的「所有股票池」当成一个虚拟池：只合并自建池的代码（内置范围池不参与），
+     * 去重后按池出现顺序排列，池名统一叫「所有股票池」。
+     *
+     * 没建过任何自建池时返回 null，由调用方给出「还没有股票池」的提示。
+     */
+    fun mergedPool(pools: List<StockPool>): StockPool? {
+        val symbols = pools.filter { it.kind == PoolKind.CUSTOM }
+            .flatMap { it.symbols }
+            .distinct()
+        if (symbols.isEmpty()) return null
+        return StockPool(id = ALL_POOLS_ID, name = ALL_POOLS_NAME, kind = PoolKind.CUSTOM, symbols = symbols)
+    }
+
+    /**
      * 跑一批选股。[limit] 为 0 表示跑整池（全 A 约 5565 只），否则钳在 10..200。
      * [offline] 为 true 时只用本地缓存日线，不发任何行情请求（缓存没覆盖的票计入失败）。
+     *
+     * [poolId] 传 [ALL_POOLS_ID] 时跑「所有股票池」的合并清单。
      */
     @Suppress("LongParameterList") // 入口签名固定：池、条数、是否离线、进度回调
     suspend fun run(
@@ -60,10 +77,9 @@ class StrategyRunner(
         onProgress: (Int, Int) -> Unit,
     ): Outcome<RunReport> {
         val snapshot = repository.state.value
-        val pool = snapshot.pools.firstOrNull { it.id == poolId }
-            ?: return Outcome.Failure(AppError.InvalidConfig("pool", "股票池不存在：$poolId"))
-        if (!StrategyRulesBuilder.hasAnyEnabled(snapshot.strategies)) {
-            return Outcome.Failure(AppError.InvalidConfig("strategy", "所有选股/买卖策略均已停用"))
+        val pool = when (val resolved = resolvePool(snapshot, poolId)) {
+            is Outcome.Success -> resolved.data
+            is Outcome.Failure -> return resolved
         }
         val entries = resolveEntries(pool).applyLimit(limit)
         if (entries.isEmpty()) {
@@ -96,6 +112,23 @@ class StrategyRunner(
                 offline = offline,
             ),
         )
+    }
+
+    /**
+     * 把池 id 解析成真正可跑的池：虚拟 id「所有股票池」合并自建池，其余按 id 查；
+     * 顺带确认至少有一条策略是启用的，省得跑一圈全是空结论。
+     */
+    private fun resolvePool(snapshot: ManageSnapshot, poolId: String): Outcome<StockPool> {
+        if (!StrategyRulesBuilder.hasAnyEnabled(snapshot.strategies)) {
+            return Outcome.Failure(AppError.InvalidConfig("strategy", "所有选股/买卖策略均已停用"))
+        }
+        return if (poolId == ALL_POOLS_ID) {
+            mergedPool(snapshot.pools)?.let { Outcome.Success(it) }
+                ?: Outcome.Failure(AppError.InvalidConfig("pool", "还没有自建股票池：先到「我的 → 股票池」新建并添加股票"))
+        } else {
+            snapshot.pools.firstOrNull { it.id == poolId }?.let { Outcome.Success(it) }
+                ?: Outcome.Failure(AppError.InvalidConfig("pool", "股票池不存在：$poolId"))
+        }
     }
 
     /** 缓存统计：覆盖只数、最新交易日、占用字节，给管理页的缓存卡片用。 */
@@ -251,6 +284,9 @@ class StrategyRunner(
     }
 
     companion object {
+        /** 选股页「所有股票池」的虚拟池 ID：不落盘进管理配置，只作为运行与历史的键。 */
+        const val ALL_POOLS_ID = "all-pools"
+        const val ALL_POOLS_NAME = "所有股票池"
         const val PARALLEL = 6
         const val MIN_LIMIT = 10
         const val MAX_LIMIT = 200

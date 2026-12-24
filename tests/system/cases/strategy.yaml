@@ -620,3 +620,69 @@
   last_run: 2026-12-24
   last_result: 通过
   evidence: tests/system/reports/STR-20261224-01-M19.md 第 4.2 节、docs/preview-m19-strategy-idle.png、docs/preview-m19-strategy.png
+
+- id: STC-STR-031
+  title: 选股页「所有股票池」合并自建池并整池运行
+  requirement: REQ-20261224-06
+  scenario: S-07
+  priority: P0
+  preconditions:
+    - 已有两个自建池（MyPool 10 只、TechPool 1 只），无重复代码
+    - 日线缓存已覆盖其中 10 只
+  steps:
+    - 进「选股」页，确认首枚 chip 为「所有股票池 N」
+    - 确认默认选中该 chip，池头显示池数、合并只数与上次摘要
+    - 点「运行」，核对分析只数与逐票结果
+    - 再选单个池运行，确认两次记录互不覆盖
+  expected:
+    - chip 文案为「所有股票池 池数」，选中态正常
+    - 池头为「所有股票池（N 个池） · 池内 M 只 · 上次 …」
+    - 分析只数 = 各池合并去重后的数量，不并入内置范围池
+    - 运行记录与逐票快照按 poolId=all-pools 归档，单池记录独立保留
+  automated: false
+  last_run: 2026-12-24
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261224-02-M20.md 第 4.1 节、docs/preview-m20-strategy-allpools.png
+
+- id: STC-STR-032
+  title: 逐票运行结果落盘并在选股页重启后回显
+  requirement: REQ-20261224-07
+  scenario: S-07
+  priority: P0
+  preconditions:
+    - 已跑过一次策略
+    - 无 rootshell 也可用 run-as 或 adb root 查看 files/strategy/
+  steps:
+    - 运行后查看 files/strategy/symbol-results.json 是否存在及条目数
+    - 杀进程重启，进「选股」页确认每行仍有得分与运行时间
+    - 覆盖升级到新版本后再确认一次
+    - 换池后确认只显示该池内股票的上次结论
+  expected:
+    - 生成 symbol-results.json，一只票一条，含 ranAt/score/passed/signals/filterNote/hints
+    - 重启与覆盖升级后页面直接回显上次结果，无需再跑
+    - 快照按 ranAt 倒序最多保留 2000 只
+    - 换池只显示该池股票的结论，不串池
+  automated: false
+  last_run: 2026-12-24
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261224-02-M20.md 第 4.2 节、docs/preview-m20-strategy-restart.png
+
+- id: STC-STR-033
+  title: 只有快照时点行打开轻量明细
+  requirement: REQ-20261224-07
+  scenario: S-09
+  priority: P1
+  preconditions:
+    - 页面处于「本次未运行、但有上次快照」状态
+  steps:
+    - 点任意一行有快照的股票
+    - 核对弹窗字段：运行时间与范围、得分与结论、当时报价、筛选说明、命中提示
+    - 关闭弹窗后再执行一次运行并点同一行
+  expected:
+    - 弹窗只展示快照字段，并说明「重新点运行可看完整评分构成与 K 线」
+    - 本次跑过的行打开的仍是完整明细（含指标与 K 线）
+    - 无快照且未运行的行不可点
+  automated: false
+  last_run: 2026-12-24
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261224-02-M20.md 第 4.2 节、docs/preview-m20-snapshot-detail.png

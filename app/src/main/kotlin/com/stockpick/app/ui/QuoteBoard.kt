@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.stockpick.app.strategy.SymbolSnapshot
 import com.stockpick.core.designsystem.StockColors
 import com.stockpick.domain.manage.model.StockPool
 import com.stockpick.domain.market.paging.QuotePagingPolicy
@@ -48,8 +49,12 @@ private const val PAD_H = 10
 /** 范围选项：id 用 [SCOPE_POOLS] 或池 id。 */
 internal class QuoteScopeOption(val id: String, val label: String)
 
-/** 行情页的固定输入：取数依赖 + 可选股票池。 */
-internal class QuoteBoardInput(val deps: QuoteDeps, val pools: List<StockPool>)
+/** 行情页的固定输入：取数依赖 + 可选股票池 + 逐票上次策略快照。 */
+internal class QuoteBoardInput(
+    val deps: QuoteDeps,
+    val pools: List<StockPool>,
+    val snaps: Map<String, SymbolSnapshot> = emptyMap(),
+)
 
 /** 当前选中的范围与切换回调。 */
 internal class QuoteScopeState(val id: String, val onSelect: (String) -> Unit)
@@ -100,9 +105,16 @@ internal fun QuoteBoard(input: QuoteBoardInput, scope: QuoteScopeState, holdings
     var target by remember { mutableStateOf<QuoteTarget?>(null) }
     FeedWiring(feed, listState, coroutine)
 
-    val rows = remember(feed.quotes, resolved.names, holdings) {
+    val rows = remember(feed.quotes, resolved.names, holdings, input.snaps) {
         feed.quotes.values
-            .map { quote -> QuoteRowData(quote, resolved.names[quote.code] ?: quote.code, holdings[quote.code]) }
+            .map { quote ->
+                QuoteRowData(
+                    quote = quote,
+                    name = resolved.names[quote.code] ?: quote.code,
+                    cost = holdings[quote.code],
+                    snap = input.snaps[quote.code],
+                )
+            }
             .sortedByDescending { changeOf(it.quote) }
     }
     val board = BoardState(feed, resolved.info).apply {

@@ -246,3 +246,45 @@
   last_run: 2026-12-24
   last_result: 通过
   evidence: tests/system/reports/STR-20261224-01-M19.md 第 4.1 节、docs/preview-m19-quotes.png
+
+- id: STC-MKT-013
+  title: 行情页每只票显示上次运行时间与得分
+  requirement: REQ-20261224-07
+  scenario: S-09
+  priority: P1
+  preconditions:
+    - 选股页跑过一次（生成 files/strategy/symbol-results.json）
+    - 行情范围选中包含这些股票的池
+  steps:
+    - 进「行情」页，检查每行副标题
+    - 对持仓股确认副标题优先显示持仓成本与盈亏
+    - 杀进程重启后再进「行情」页，确认摘要仍在
+  expected:
+    - 非持仓行副标题为「MM-dd HH:mm 得分分」，入选加星
+    - 持仓行副标题仍是「持 @成本 ±%」，不被覆盖
+    - 重启后摘要从磁盘重读，不依赖本次是否跑过
+  automated: false
+  last_run: 2026-12-24
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261224-02-M20.md 第 4.2 节、docs/preview-m20-quotes-snap.png
+
+- id: STC-MKT-014
+  title: 顶部指数条严格单行不换行
+  requirement: REQ-20261224-08
+  scenario: S-01
+  priority: P1
+  preconditions:
+    - 任一页面（顶部指数条常驻）
+    - 指数点位为 4~5 位数
+  steps:
+    - 观察顶部上证/深成/创业板三项
+    - 让深成点位为 5 位数（10478.06）时再看
+    - 断网或首屏未取到报价时再看
+  expected:
+    - 每项为「名称 点位 涨跌幅」一行，不出现第二行
+    - 三列等宽，整条高度恒定（约 34dp）
+    - 取不到报价时显示「--」，高度不变
+  automated: false
+  last_run: 2026-12-24
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261224-02-M20.md 第 4.3 节、docs/preview-m20-quotes-snap.png
