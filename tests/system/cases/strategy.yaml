@@ -985,3 +985,94 @@
   last_run: 2026-12-25
   last_result: 通过
   evidence: tests/system/reports/STR-20261225-03-M23.md 第 4.3 节、docs/preview-m23-add.png
+
+- id: STC-STR-046
+  title: 尾盘战法作为选股页第二种策略运行（无独立页面）
+  requirement: REQ-20261225-04
+  scenario: S-02
+  priority: P0
+  preconditions:
+    - 至少一个自建股票池且池内有股票
+    - 已保存尾盘参数与定时配置
+  steps:
+    - 观察底部 tab 数量与名称
+    - 进「选股」页，点第二行「策略」中的「尾盘战法」
+    - 勾「仅缓存」，点第三行「运行」
+    - 点列表中的某只股票查看明细
+    - 点「参数」查看设置弹窗
+  expected:
+    - 底部仅行情/选股/持仓/我的四项，无「尾盘」tab
+    - 切到尾盘后第三行变为「定时 HH:MM · 仅缓存 · 参数 · 运行」，列表显示上次扫描结论
+    - 运行完成摘要含「上次 时间 · 范围 · 分析 N 只 · 可买 X / 观察 Y / 淘汰 Z · 用时 秒 · 仅缓存」与回执文案
+    - 点票弹窗含得分、现价/换手/量比/流通市值/成交额、均价线上方占比、四维得分、判定理由
+    - 参数弹窗含定时开关、下次扫描/处置时点、通知提示、四组参数、保存参数
+  automated: false
+  last_run: 2026-12-25
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261225-04-M24.md 第 4.1 节、docs/preview-m24-market.png、docs/preview-m24-strategy.png、docs/preview-m24-tail-mode.png、docs/preview-m24-tail-run.png、docs/preview-m24-tail-detail.png、docs/preview-m24-tail-settings.png
+
+- id: STC-STR-047
+  title: 同类多条策略在详情页按类分组并标注采用哪条
+  requirement: REQ-20261225-04
+  scenario: S-02
+  priority: P0
+  preconditions:
+    - 卖出类同时启用两条策略（如「短线快打」与自建策略）
+    - 其余类别各启用一条
+    - 已对该池运行过策略
+  steps:
+    - 在选股页点开任一只股票的详情
+    - 查看「生效策略逐条判定」区域的分组与标题
+    - 切换到行情页，点开同一只股票
+    - 对比两处分组结构是否一致
+  expected:
+    - 判定区按 选股→筛选→打分→买入→卖出 固定顺序分组，空类别不显示
+    - 每类标题形如「卖出 · 2 条启用 · 采用「短线快打」」，仅一条启用的类别不显示「采用」
+    - 组内逐条显示「✔/✘ 名称 + 结论 + 明细」，未命中明细为淡红色
+    - 行情页个股面板与选股页分组结构、条数、结论一致
+  automated: false
+  last_run: 2026-12-25
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261225-04-M24.md 第 4.2 节、docs/preview-m24-group.png、docs/preview-m24-market-detail.png
+
+- id: STC-STR-048
+  title: 尾盘手动扫描范围跟随选股页所选股票池
+  requirement: REQ-20261225-04
+  scenario: S-02
+  priority: P1
+  preconditions:
+    - 存在至少两个范围可选项（所有股票池、单个自建池）
+  steps:
+    - 在选股页选中某个自建池，切到尾盘战法，运行
+    - 观察摘要中的范围文案与「分析 N 只」数量
+    - 切回「所有股票池」再运行
+    - 修改尾盘配置中的范围后等待定时任务（或对比配置项）
+  expected:
+    - 手动运行的摘要范围等于选股页当前选中的池，分析数量等于该池股票数
+    - 选「所有股票池」时分析数量等于全部池去重后的股票数
+    - 定时任务仍按配置里保存的范围执行，不受手动运行影响
+  automated: false
+  last_run: 2026-12-25
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261225-04-M24.md 第 4.1 节、第 6 节限制说明
+
+- id: STC-STR-049
+  title: 尾盘定时通知点开直达选股页尾盘模式
+  requirement: REQ-20261225-04
+  scenario: S-02
+  priority: P1
+  preconditions:
+    - 已授予通知权限
+    - 尾盘定时任务已排程
+  steps:
+    - 触发或等待尾盘通知到达
+    - 收起通知栏，先停在「我的」页
+    - 点开该通知
+  expected:
+    - 应用跳到「选股」页（底部第二个 tab 高亮）
+    - 选股页策略已自动切到「尾盘战法」，列表显示本次扫描结果
+    - 不出现进入空白页或旧尾盘页的情况
+  automated: false
+  last_run: 2026-12-25
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261225-04-M24.md 第 4.1 节；代码 MainActivity openTail 消费逻辑

@@ -16,6 +16,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.stockpick.app.ui.HintLine
+import com.stockpick.app.ui.groupHints
 import com.stockpick.core.designsystem.StockColors
 import com.stockpick.core.designsystem.priceColor
 import java.util.Locale
@@ -109,19 +111,34 @@ private fun SectionTitle(text: String) {
     )
 }
 
-/** 逐条判定：命中的打 ✔，没满足的也列出来（用灰字），页面一屏能看清「差在哪」。 */
+/**
+ * 逐条判定：**按类别分组**，组标题写该类启用几条、采用哪条，组内逐条给关键结论。
+ *
+ * 与个股面板用同一套 [groupHints]，落盘快照与实时结果看到的层级一致。
+ */
 @Composable
 private fun HintList(hints: List<SnapshotHint>) {
-    SectionTitle("按生效策略逐条判定（命中 ${hints.count { it.hit }} / 共 ${hints.size}）")
-    hints.forEach { hint ->
-        val mark = if (hint.hit) "✔" else "✘"
-        val color = if (hint.hit) StockColors.Text else StockColors.SubText
+    SectionTitle("生效策略逐条判定（命中 ${hints.count { it.hit }} / 共 ${hints.size}）")
+    val groups = groupHints(hints.map { it.kind to HintLine(it.name, it.verdict, it.hit, it.detail) })
+    groups.forEach { group ->
         Text(
-            text = "$mark ${hint.kind.label}·${hint.text}",
-            color = color,
+            text = group.title,
+            color = StockColors.SubText,
             fontSize = SUB_FONT.sp,
             lineHeight = SUB_LINE.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(top = 2.dp),
         )
+        group.lines.forEach { line ->
+            Text(
+                text = "${if (line.hit) "✔" else "✘"} ${line.name}" +
+                    if (line.verdict.isBlank()) "" else "：${line.verdict}",
+                color = if (line.hit) StockColors.Text else StockColors.SubText,
+                fontSize = SUB_FONT.sp,
+                lineHeight = SUB_LINE.sp,
+                modifier = Modifier.padding(start = 6.dp),
+            )
+        }
     }
 }
 

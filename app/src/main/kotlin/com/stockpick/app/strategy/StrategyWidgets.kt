@@ -43,16 +43,19 @@ internal const val BUTTON_RADIUS = 4
 internal const val COMPACT_GAP = 6
 
 /**
- * 顶部工具条：第一行选股票池，第二行把「数量档位 + 仅缓存 + 运行」压在同一行。
+ * 顶部工具条：第一行选股票池，第二行选打法（综合选股 / 尾盘战法），
+ * 第三行按打法切换控件：综合给「数量档位 + 仅缓存 + 运行」，尾盘给「定时状态 + 仅缓存 + 参数 + 运行」。
  *
  * 用自绘的紧凑 chip（约 22dp）替代 Material FilterChip（32dp + 内边距），
- * 两行标签合计从约 90dp 压到约 60dp，把高度留给结果列表。
+ * 三行标签合计仍压在约 90dp 内，把高度留给结果列表。
  */
+@Suppress("LongParameterList") // 状态 + 三个回调（运行/换池/尾盘参数），都是工具条直接要用的
 @Composable
 internal fun StrategyToolbar(
     state: StrategyUiState,
     onRun: () -> Unit,
     onSelectPool: (String) -> Unit,
+    onTailSettings: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -61,23 +64,90 @@ internal fun StrategyToolbar(
             .padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 4.dp),
     ) {
         PoolChips(state, onSelectPool)
-        RunControls(state, onRun)
-        if (state.running) {
-            LinearProgressIndicator(
-                progress = { state.ratio },
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                color = StockColors.Accent,
-                trackColor = StockColors.Divider,
-            )
-            Text(
-                text = progressText(state),
-                color = StockColors.SubText,
-                fontSize = NOTE_FONT.sp,
-                modifier = Modifier.padding(top = 1.dp),
-            )
+        ModeChips(state)
+        if (state.mode == StrategyMode.TAIL) {
+            TailControls(state, onRun, onTailSettings)
+        } else {
+            RunControls(state, onRun)
         }
+        ProgressArea(state)
     }
     HorizontalDivider(color = StockColors.Divider, thickness = THIN_DIVIDER.dp)
+}
+
+/** 打法切换：两个胶囊，选中哪个就决定下面列表与「运行」的含义。 */
+@Composable
+private fun ModeChips(state: StrategyUiState) {
+    LazyRow(
+        modifier = Modifier.padding(top = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(COMPACT_GAP.dp),
+    ) {
+        item { Text("策略", color = StockColors.SubText, fontSize = NOTE_FONT.sp) }
+        items(StrategyMode.entries.toList()) { mode ->
+            CompactChip(text = mode.label, selected = state.mode == mode, onClick = { state.selectMode(mode) })
+        }
+    }
+}
+
+/** 尾盘模式的控制行：定时状态 + 仅缓存 + 参数入口 + 运行；数量档位对尾盘无意义，不显示。 */
+@Composable
+private fun TailControls(state: StrategyUiState, onRun: () -> Unit, onTailSettings: () -> Unit) {
+    val tail = state.tail
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = when {
+                tail == null -> "尾盘不可用"
+                tail.config.autoScan -> "定时 ${tail.config.scanTime}"
+                else -> "定时关"
+            },
+            color = if (tail?.config?.autoScan == true) StockColors.Accent else StockColors.SubText,
+            fontSize = NOTE_FONT.sp,
+        )
+        Spacer(Modifier.weight(1f))
+        if (tail != null) {
+            CompactChip(text = "仅缓存", selected = state.offline, onClick = state::toggleOffline)
+            Spacer(Modifier.padding(horizontal = 3.dp))
+            CompactChip(text = "参数", selected = false, onClick = onTailSettings)
+        }
+        Button(
+            onClick = onRun,
+            enabled = !state.tailRunning && state.selectedPoolId != null,
+            shape = RoundedCornerShape(BUTTON_RADIUS.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = StockColors.Accent),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier.padding(start = 6.dp),
+        ) {
+            Text(if (state.tailRunning) "扫描中" else "运行", fontSize = CHIP_FONT.sp)
+        }
+    }
+}
+
+/** 进度：综合选股看运行进度，尾盘看扫描进度，两者都显示在工具条里，滚动列表时也看得见。 */
+@Composable
+private fun ProgressArea(state: StrategyUiState) {
+    val running = state.running || state.tailRunning
+    if (!running) return
+    LinearProgressIndicator(
+        progress = { if (state.running) state.ratio else state.tailRatio },
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        color = StockColors.Accent,
+        trackColor = StockColors.Divider,
+    )
+    Text(
+        text = if (state.running) progressText(state) else tailProgressText(state),
+        color = StockColors.SubText,
+        fontSize = NOTE_FONT.sp,
+        modifier = Modifier.padding(top = 1.dp),
+    )
+}
+
+private fun tailProgressText(state: StrategyUiState): String {
+    val progress = state.tail?.progress ?: (0 to 0)
+    val percent = if (progress.second > 0) progress.first * PERCENT / progress.second else 0
+    return "正在扫描 ${progress.first}/${progress.second} 只（$percent%）…"
 }
 
 /** 运行中的进度文案：放在工具条里，滚动列表时也一直看得见。 */

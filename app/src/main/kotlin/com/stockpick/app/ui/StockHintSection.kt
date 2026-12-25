@@ -16,60 +16,80 @@ import com.stockpick.core.designsystem.StockColors
 import com.stockpick.domain.strategy.model.StrategyHint
 
 private const val HINT_FONT = 12
+private const val GROUP_FONT = 11
 private const val HINT_DETAIL_FONT = 10
-private const val HINT_LINE_HEIGHT = 14
+private const val HINT_LINE_HEIGHT = 13
 
 /** 未命中的理由用淡红字，避免和「已触发信号」的红字抢注意力。 */
 private const val HINT_DIM = 0.75f
 
 /**
- * 按生效策略逐条提示：每条策略一行结论 + 一行理由/口径。
+ * 按生效策略逐条判定：**先按类别分组**，组内每条策略各给一行结论 + 一行理由。
  *
- * 合并结论（信号行）只说明「这只票怎么样」，这里回答「是哪条策略、为什么」——
- * 用户同时开了两条卖出策略时，能分别看到各自是否触发，而不是只看到合并后的一条。
- * 单独成文件是为了让个股面板保持在可读长度内。
+ * 分组解决的是「同类开两条只有一条生效」的困惑：组标题写明该类启用几条、引擎实际采用哪条，
+ * 组内逐条给满足情况（选股/筛选/买入/卖出）或分数（打分），不再平铺成一长串看不出归属的行。
  */
 @Composable
 internal fun HintSection(data: StockDetailData) {
     if (data.hints.isEmpty()) return
+    val groups = groupHints(data.hints.map { it.kind to it.toLine() })
     Column(
         modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Text(
-            text = "生效策略并行提示（${data.hints.size} 条 · 命中 ${data.hints.count { it.hit }} 条）",
+            text = "生效策略逐条判定（${data.hints.size} 条 · 命中 ${data.hints.count { it.hit }} 条）",
             color = StockColors.Text,
             fontSize = HINT_FONT.sp,
             fontWeight = FontWeight.Medium,
         )
-        data.hints.forEach { hint -> HintRow(hint) }
+        groups.forEach { group -> HintGroupBlock(group) }
     }
 }
 
 @Composable
-private fun HintRow(hint: StrategyHint) {
+private fun HintGroupBlock(group: HintGroup) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = group.title,
+            color = StockColors.SubText,
+            fontSize = GROUP_FONT.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        group.lines.forEach { line -> HintRow(line) }
+    }
+}
+
+/** 一条策略：`✔ 名称` 左、结论右；明细另起一行，未命中用淡红字。 */
+@Composable
+private fun HintRow(line: HintLine) {
     Column {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "${hint.kind.label} · ${hint.name}",
-                color = StockColors.SubText,
+                text = "${if (line.hit) "✔" else "✘"} ${line.name}",
+                color = if (line.hit) StockColors.Text else StockColors.SubText,
                 fontSize = HINT_DETAIL_FONT.sp,
                 modifier = Modifier.weight(1f),
             )
             Text(
-                text = hint.verdict,
-                color = if (hint.hit) StockColors.Accent else StockColors.SubText,
+                text = line.verdict,
+                color = if (line.hit) StockColors.Accent else StockColors.SubText,
                 fontSize = HINT_DETAIL_FONT.sp,
-                fontWeight = if (hint.hit) FontWeight.SemiBold else FontWeight.Normal,
+                fontWeight = if (line.hit) FontWeight.SemiBold else FontWeight.Normal,
             )
         }
-        hint.detail?.takeIf { it.isNotBlank() }?.let { detail ->
+        line.detail?.takeIf { it.isNotBlank() }?.let { detail ->
             Text(
                 text = detail,
-                color = if (hint.hit) StockColors.SubText else StockColors.Accent.copy(alpha = HINT_DIM),
+                color = if (line.hit) StockColors.SubText else StockColors.Accent.copy(alpha = HINT_DIM),
                 fontSize = HINT_DETAIL_FONT.sp,
                 lineHeight = HINT_LINE_HEIGHT.sp,
+                modifier = Modifier.padding(start = 10.dp),
             )
         }
     }
 }
+
+/** 实时结果 → 界面行：两种来源（实时/落盘）在分组前先对齐字段。 */
+internal fun StrategyHint.toLine(): HintLine =
+    HintLine(name = name, verdict = verdict, hit = hit, detail = detail)

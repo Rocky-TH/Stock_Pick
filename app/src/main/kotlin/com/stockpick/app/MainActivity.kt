@@ -16,6 +16,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -34,6 +35,7 @@ import com.stockpick.app.strategy.RunHistoryStore
 import com.stockpick.app.strategy.RunRecord
 import com.stockpick.app.strategy.SymbolResultStore
 import com.stockpick.app.strategy.SymbolSnapshot
+import com.stockpick.app.strategy.StrategyMode
 import com.stockpick.app.strategy.StrategyRunner
 import com.stockpick.app.strategy.StrategyScreen
 import com.stockpick.app.strategy.StrategyUiState
@@ -42,7 +44,7 @@ import com.stockpick.app.sync.SyncScheduler
 import com.stockpick.app.tail.TailNotifier
 import com.stockpick.app.tail.TailRunner
 import com.stockpick.app.tail.TailScheduler
-import com.stockpick.app.tail.TailScreen
+import com.stockpick.app.tail.TailScreenModel
 import com.stockpick.app.tail.TailStore
 import com.stockpick.app.tail.TailUiDeps
 import com.stockpick.app.update.AutoUpdateChecker
@@ -75,14 +77,14 @@ import javax.inject.Inject
 
 private const val OUTER_DIVIDER = 0.5
 
-/** 底部第 5 个页签「我的」：回到这一页时重读最近一次运行记录。 */
-private const val PROFILE_PAGE = 4
+/** 底部第 4 个页签「我的」：回到这一页时重读最近一次运行记录。 */
+private const val PROFILE_PAGE = 3
 
-/** 底部第 3 个页签「尾盘」：通知点开直达这里。 */
-private const val TAIL_PAGE = 2
+/** 底部第 2 个页签「选股」：尾盘战法已并入这里，通知点开落在此页的尾盘模式。 */
+private const val STRATEGY_PAGE = 1
 
-/** 底部第 4 个页签「持仓」。 */
-private const val HOLDINGS_PAGE = 3
+/** 底部第 3 个页签「持仓」。 */
+private const val HOLDINGS_PAGE = 2
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -188,13 +190,6 @@ class MainActivity : ComponentActivity() {
             manageState.holdings.associate { it.symbol to it.costPrice }
         }
         var page by remember { mutableStateOf(0) }
-        // 通知点开：MainActivity 是 singleTop，onNewIntent 只置标记，这里统一切页
-        LaunchedEffect(openTail.value) {
-            if (openTail.value) {
-                page = TAIL_PAGE
-                openTail.value = false
-            }
-        }
         // 行情页看哪个范围：所有股票池 / 某个股票池；切 tab 回来保持不变
         var quoteScope by rememberSaveable { mutableStateOf(SCOPE_POOLS) }
         var managerTab by remember { mutableStateOf<ManageTab?>(null) }
@@ -211,13 +206,24 @@ class MainActivity : ComponentActivity() {
         }
         var lastRun by remember { mutableStateOf<RunRecord?>(null) }
         val deps = remember { QuoteDeps(sourceRouter, stockUniverse, klineSource, details) }
-        // 选股页状态提到这里：切到行情页/尾盘页再切回来，本次运行的逐票结论仍在，不用重跑
-        val strategyUi = remember(runner, history, sourceRouter, symbolStore) {
-            StrategyUiState(runner, history, sourceRouter, System::currentTimeMillis, symbolStore)
+        // 尾盘战法不再是独立页面：状态挂在选股页，运行/落盘/排程仍由这里构造
+        val appScope = rememberCoroutineScope()
+        val tailModel = remember(tailUi) { TailScreenModel(tailUi, appScope, applicationContext) }
+        // 选股页状态提到这里：切到行情页/持仓页再切回来，本次运行的逐票结论仍在，不用重跑
+        val strategyUi = remember(runner, history, sourceRouter, symbolStore, tailModel) {
+            StrategyUiState(runner, history, sourceRouter, System::currentTimeMillis, symbolStore, tailModel)
         }
         LaunchedEffect(strategyUi) { strategyUi.load() }
+        // 通知点开：尾盘已入策略页，这里统一切到选股页的尾盘战法模式
+        LaunchedEffect(openTail.value) {
+            if (openTail.value) {
+                page = STRATEGY_PAGE
+                strategyUi.selectMode(StrategyMode.TAIL)
+                openTail.value = false
+            }
+        }
         val tabs = remember {
-            listOf(BottomTab("行情"), BottomTab("选股"), BottomTab("尾盘"), BottomTab("持仓"), BottomTab("我的"))
+            listOf(BottomTab("行情"), BottomTab("选股"), BottomTab("持仓"), BottomTab("我的"))
         }
         // 每次切换页面重读一次逐票快照：选股页刚跑完，切到行情页就能看到每只票上次的得分
         LaunchedEffect(page) {
@@ -244,15 +250,11 @@ class MainActivity : ComponentActivity() {
                         scope = QuoteScopeState(quoteScope) { quoteScope = it },
                         holdings = holdings,
                     )
-                    page == 1 -> StrategyScreen(
+                    page == STRATEGY_PAGE -> StrategyScreen(
                         state = strategyUi,
                         modifier = Modifier.fillMaxSize(),
                         details = details,
                         pools = manageState.pools,
-                    )
-                    page == 2 -> TailScreen(
-                        deps = tailUi,
-                        modifier = Modifier.fillMaxSize(),
                     )
                     page == HOLDINGS_PAGE -> HoldingsScreen(holdingDeps, Modifier.fillMaxSize())
                     else -> ProfileScreen(

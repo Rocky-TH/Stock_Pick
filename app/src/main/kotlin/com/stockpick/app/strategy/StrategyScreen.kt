@@ -12,12 +12,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stockpick.app.detail.MarketDetailRepository
+import com.stockpick.app.tail.TailConfig
+import com.stockpick.app.tail.TailPanel
+import com.stockpick.app.tail.TailScreenModel
+import com.stockpick.app.tail.TailSettingsDialog
 import com.stockpick.core.common.AppError
 import com.stockpick.core.common.Outcome
 import com.stockpick.core.designsystem.StockColors
@@ -38,6 +43,18 @@ enum class ResultSort(val label: String) {
     CHANGE("涨幅"),
 }
 
+/**
+ * 选股页的两种策略口径。
+ *
+ * 综合选股 = 出厂五类（选股/筛选/打分/买入/卖出）合并跑；
+ * 尾盘战法 = 14:30 后按涨幅/换手/量比/分时强弱选股、14:35 起分批买、次日 9:30~10:00 处置。
+ * 两者是并列关系，所以做成同一页的切换项，而不是两个底部 tab。
+ */
+enum class StrategyMode(val label: String) {
+    COMBINED("综合选股"),
+    TAIL("尾盘战法"),
+}
+
 /** 池内股票最多列这么多行：再多就进「我的 → 股票池」看，避免一次渲染几千行。 */
 internal const val MAX_POOL_ROWS = 300
 
@@ -47,15 +64,21 @@ internal const val MAX_POOL_ROWS = 300
  * 实例由 `MainActivity` 的 `remember` 持有：切到行情页/尾盘页再切回来，本次运行的逐票结论还在，
  * 不用重跑；页面自己的组合树被拆掉不影响这份状态。
  */
-@Suppress("TooManyFunctions") // 页面状态：选择项、开关、运行、池内清单、折叠状态都挂在这一个状态类上
-class StrategyUiState(
+@Suppress("TooManyFunctions", "LongParameterList") // 页面状态：选择项、开关、运行、池内清单、折叠状态都挂在这一个状态类上；依赖是取数门面
+internal class StrategyUiState(
     private val runner: StrategyRunner,
     private val history: RunHistoryStore,
     private val router: SourceRouter? = null,
     private val clock: () -> Long = System::currentTimeMillis,
     private val symbols: SymbolResultStore? = null,
+    /** 尾盘战法的状态与动作：并入本页后由这里统一调度，不再单独成页。 */
+    val tail: TailScreenModel? = null,
 ) {
     var pools by mutableStateOf<List<StockPool>>(emptyList())
+        private set
+
+    /** 当前在跑哪套打法：综合选股 / 尾盘战法。切换不打断正在进行的运行。 */
+    var mode by mutableStateOf(StrategyMode.COMBINED)
         private set
     var selectedPoolId by mutableStateOf<String?>(null)
         private set
@@ -121,6 +144,28 @@ class StrategyUiState(
         pools = runner.pools()
         if (selectedPoolId == null) selectedPoolId = defaultSelection()
         loadPoolContext()
+        // 尾盘配置与上次扫描一起读：切到尾盘战法就能立刻看到上次的可买清单
+        tail?.load()
+    }
+
+    /** 切换打法：综合选股 ↔ 尾盘战法。不清池选择，两套打法都看同一个池。 */
+    fun selectMode(next: StrategyMode) {
+        if (next == mode) return
+        mode = next
+        error = null
+        showDetails = false
+    }
+
+    /** 尾盘扫描范围：跟随顶部 chip（「所有股票池」映射到尾盘口径的 all-pools）。 */
+    val tailScopeId: String
+        get() = if (isAllPools) TailConfig.ALL_POOLS else selectedPoolId.orEmpty()
+
+    /** 尾盘运行：范围取顶部 chip，缓存口径沿用「仅缓存」开关。 */
+    fun startTail() {
+        val model = tail ?: return
+        val poolId = tailScopeId
+        if (poolId.isBlank()) return
+        model.scanIn(poolId, offline)
     }
 
     /** 默认落在「所有股票池」：用户建池就是为了整体跑一遍；一个自建池都没有才退回第一个池。 */
@@ -342,6 +387,20 @@ class StrategyUiState(
     private val hasAnyResult: Boolean
         get() = report != null || poolRows.any { symbolSnaps.containsKey(it.symbol) }
 
+    /** 尾盘运行中：工具条的进度条与按钮文案按它切换。 */
+    val tailRunning: Boolean get() = tail?.running == true
+
+    /** 尾盘扫描进度：0~1，用于确定式进度条。 */
+    val tailRatio: Float
+        get() {
+            val progress = tail?.progress ?: return 0f
+            return if (progress.second > 0) {
+                (progress.first.toFloat() / progress.second).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+        }
+
     /** 进度条用确定比例，避免"文字 36% 但条子只有一小段"的错觉。 */
     val ratio: Float
         get() {
@@ -367,7 +426,7 @@ private const val MAX_HISTORY_CODES = 800
 
 @Suppress("LongParameterList") // 状态（由外置保留，切页不丢）+ 布局 + 详情取数 + 最新池列表，都是页面直接用的门面
 @Composable
-fun StrategyScreen(
+internal fun StrategyScreen(
     state: StrategyUiState,
     modifier: Modifier = Modifier,
     details: MarketDetailRepository? = null,
@@ -376,40 +435,79 @@ fun StrategyScreen(
     val scope = rememberCoroutineScope()
     // 管理页增删改池后，这里的 chip 与预览要跟着变，不能停在进来时那份池列表上
     LaunchedEffect(pools) { state.syncPools(pools, scope) }
+    var tailSettings by remember { mutableStateOf(false) }
+    val tailModel = state.tail
 
     Column(modifier = modifier.fillMaxSize().background(StockColors.Background)) {
-        StrategyToolbar(state, onRun = { state.start(scope) }, onSelectPool = { state.selectPool(it, scope) })
-        LazyColumn(modifier = Modifier.fillMaxSize().background(StockColors.Card)) {
-            item { PoolHead(state) }
-            if (state.report != null) item { StrategySummary(state, onToggleDetails = state::toggleDetails) }
-            state.error?.let { message -> item { ErrorLine(message) } }
-            if (state.previewOpen) {
-                item { PoolFilterRow(state) }
-                item { PoolTableHeader() }
-                items(state.poolView, key = { it.symbol }) { entry ->
-                    val result = state.resultsByCode[entry.symbol]
-                    val snap = state.symbolSnaps[entry.symbol]
-                    PoolRow(
-                        data = PoolRowData(entry, state.poolQuotes[entry.symbol], result, snap),
-                        onClick = {
-                            if (result != null) state.openDetail(result) else snap?.let(state::openSnapshot)
-                        },
-                    )
-                }
-                item { PoolFooter(state) }
+        StrategyToolbar(
+            state = state,
+            onRun = { if (state.mode == StrategyMode.TAIL) state.startTail() else state.start(scope) },
+            onSelectPool = { state.selectPool(it, scope) },
+            onTailSettings = { tailSettings = true },
+        )
+        if (state.mode == StrategyMode.TAIL) {
+            if (tailModel == null) {
+                Text(
+                    text = "尾盘战法不可用：缺少运行器依赖",
+                    color = StockColors.SubText,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(12.dp),
+                )
+            } else {
+                TailPanel(
+                    model = tailModel,
+                    onSettings = { tailSettings = true },
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
+        } else {
+            CombinedResults(state)
         }
     }
 
+    StrategyDialogs(state, details, tailModel, tailSettings) { tailSettings = false }
+}
+
+/** 三个弹窗（本次结果 / 上次快照 / 尾盘设置）单独成函数：主屏结构才会一眼看清。 */
+@Suppress("LongParameterList") // 三个弹窗各自的开关都要读，拆成多个函数反而要重复判断同一份状态
+@Composable
+private fun StrategyDialogs(
+    state: StrategyUiState,
+    details: MarketDetailRepository?,
+    tailModel: TailScreenModel?,
+    tailSettings: Boolean,
+    onCloseSettings: () -> Unit,
+) {
     state.detail?.let {
-        StrategyDetailDialog(
-            it,
-            onDismiss = state::closeDetail,
-            barsOf = state::barsOf,
-            details = details,
-        )
+        StrategyDetailDialog(it, onDismiss = state::closeDetail, barsOf = state::barsOf, details = details)
     }
     state.snapshotDetail?.let { snap -> SnapshotDetailDialog(snap, onDismiss = state::closeDetail) }
+    if (tailSettings && tailModel != null) TailSettingsDialog(tailModel, onDismiss = onCloseSettings)
+}
+
+/** 综合选股的列表：池头 → 运行概况 → 过滤行 → 逐票（含上次结论）。 */
+@Composable
+private fun CombinedResults(state: StrategyUiState) {
+    LazyColumn(modifier = Modifier.fillMaxSize().background(StockColors.Card)) {
+        item { PoolHead(state) }
+        if (state.report != null) item { StrategySummary(state, onToggleDetails = state::toggleDetails) }
+        state.error?.let { message -> item { ErrorLine(message) } }
+        if (state.previewOpen) {
+            item { PoolFilterRow(state) }
+            item { PoolTableHeader() }
+            items(state.poolView, key = { it.symbol }) { entry ->
+                val result = state.resultsByCode[entry.symbol]
+                val snap = state.symbolSnaps[entry.symbol]
+                PoolRow(
+                    data = PoolRowData(entry, state.poolQuotes[entry.symbol], result, snap),
+                    onClick = {
+                        if (result != null) state.openDetail(result) else snap?.let(state::openSnapshot)
+                    },
+                )
+            }
+            item { PoolFooter(state) }
+        }
+    }
 }
 
 @Composable

@@ -67,13 +67,19 @@ internal class TailScreenModel(
         save(config.withParams(editing))
     }
 
-    /** 跑一次扫描；[offline] 为 true 时只读本地缓存，不发行情请求。 */
-    fun scan(offline: Boolean) {
+    /** 跑一次扫描；[offline] 为 true 时只读本地缓存，不发行情请求。用配置里的范围。 */
+    fun scan(offline: Boolean) = scanIn(config.poolId, offline)
+
+    /**
+     * 按指定范围跑一次：并入策略页后，「所有股票池 / 某个池」由选股页顶部的 chip 决定，
+     * 与配置里存的定时范围解耦（定时仍按配置跑，手动运行按眼前选中的池跑）。
+     */
+    fun scanIn(poolId: String, offline: Boolean) {
         if (running) return
         running = true
         message = null
         scope.launch {
-            val outcome = deps.runner.scan(config.poolId, config.rules(), offline = offline) { done, total ->
+            val outcome = deps.runner.scan(poolId, config.rules(), offline = offline) { done, total ->
                 progress = done to total
             }
             running = false
@@ -81,7 +87,7 @@ internal class TailScreenModel(
                 is Outcome.Success -> {
                     deps.store.saveBatch(outcome.data)
                     batch = outcome.data
-                    "扫描完成：入选 ${outcome.data.picked} 只，观察 ${outcome.data.watched} 只"
+                    "扫描完成：可买 ${outcome.data.picked} 只，观察 ${outcome.data.watched} 只"
                 }
                 is Outcome.Failure -> "扫描失败：${outcome.error}"
             }
