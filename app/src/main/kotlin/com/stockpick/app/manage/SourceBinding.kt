@@ -5,6 +5,7 @@ import com.stockpick.app.backtest.PoolBacktester
 import com.stockpick.app.storage.StockDatabase
 import com.stockpick.app.sync.MarketSyncService
 import com.stockpick.app.sync.SyncScheduler
+import com.stockpick.app.tail.TailUiDeps
 import com.stockpick.core.common.Outcome
 import com.stockpick.data.market.adapter.custom.CustomTemplateSource
 import com.stockpick.domain.manage.model.ManageSnapshot
@@ -40,6 +41,11 @@ class ManagerContext(
     val backtester: PoolBacktester = PoolBacktester(klines),
     /** 每池最近一次回测结论，进池即可回显。 */
     val backtests: PoolBacktestStore? = null,
+    /**
+     * 尾盘战法的配置 + 排程入口：「策略管理」页里要能开关定时、改四组参数，
+     * 与选股页共用同一份 `files/tail/tail-config.json`，两处改完立即一致。
+     */
+    val tail: TailUiDeps? = null,
 )
 
 /** 执行一次管理写操作：成功则把数据源配置同步给路由器，失败只提示不动状态。 */

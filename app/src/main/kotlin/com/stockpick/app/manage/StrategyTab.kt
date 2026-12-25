@@ -21,16 +21,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.stockpick.app.tail.TailManageSection
 import com.stockpick.core.designsystem.StockColors
 import com.stockpick.domain.manage.model.ManageSnapshot
 import com.stockpick.domain.manage.model.StrategyCategory
 import com.stockpick.domain.manage.model.StrategyItem
 import com.stockpick.domain.manage.model.StrategyParamSchema
 
-/** 策略管理：按五类分组，内置可停用不可删，新建/编辑时每个参数一个输入框。 */
-@Suppress("LongMethod") // 同类组合清单：四类分组 + 两个弹窗入口
+/**
+ * 策略管理：按五类分组，内置可停用不可删，新建/编辑时每个参数一个输入框。
+ *
+ * 五类之后单列「尾盘战法」：它是独立战法（自带扫描与次日处置窗口），
+ * 不参与五类合并，但配置入口就放在这里，与选股页的尾盘模式共用一份配置。
+ */
+@Suppress("LongMethod") // 同类组合清单：五类分组 + 尾盘分组 + 三个弹窗入口
 @Composable
-fun StrategyTab(ctx: ManagerContext, snapshot: ManageSnapshot) {
+fun StrategyTab(ctx: ManagerContext, snapshot: ManageSnapshot, onOpenTail: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var adding by remember { mutableStateOf<StrategyCategory?>(null) }
     var editing by remember { mutableStateOf<StrategyItem?>(null) }
@@ -42,7 +48,8 @@ fun StrategyTab(ctx: ManagerContext, snapshot: ManageSnapshot) {
     ) {
         SectionHeader(
             "策略管理",
-            "五类按顺序参与运行：选股 → 条件筛选 → 打分排序（含买入/卖出信号）；改完重跑即生效",
+            "五类按顺序参与运行：选股 → 条件筛选 → 打分排序（含买入/卖出信号）；改完重跑即生效。" +
+                "尾盘战法单列在最后，自带扫描与次日处置时点。",
         )
         StrategyCategory.entries.forEach { category ->
             val items = snapshot.strategies.filter { it.category == category }
@@ -59,6 +66,7 @@ fun StrategyTab(ctx: ManagerContext, snapshot: ManageSnapshot) {
                 ),
             )
         }
+        TailManageSection(ctx.tail, onOpenTail)
     }
 
     adding?.let { category ->

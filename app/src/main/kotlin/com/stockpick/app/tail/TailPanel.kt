@@ -248,7 +248,8 @@ private fun TailScheduleSection(state: TailUiState, onAuto: (Boolean) -> Unit) {
         fontSize = FONT_SMALL.sp,
     )
     Text(
-        text = "扫描范围跟随选股页顶部所选的股票池；到点自动扫描并弹通知，点通知回到选股页的尾盘战法",
+        text = "定时到点按「策略管理 → 尾盘战法」里选的定时范围扫描并弹通知；" +
+            "在选股页手动点「运行」时按顶部选中的池跑，两者互不改写",
         color = StockColors.SubText,
         fontSize = FONT_SMALL.sp,
         modifier = Modifier.padding(top = 1.dp),

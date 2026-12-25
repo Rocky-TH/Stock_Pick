@@ -153,7 +153,17 @@ class MainActivity : ComponentActivity() {
     @Suppress("LongMethod")
     @Composable
     private fun AppRoot(debug: Boolean) {
-        val ctx = remember {
+        // 池列表要先拿到：管理页的尾盘卡片与选股页的尾盘范围都跟着它变
+        val manageState by manageRepository.state.collectAsState()
+        // 尾盘战法：运行器 + 落盘 + 排程；配置改在「策略管理」，运行仍在选股页
+        val tailRunner = remember {
+            TailRunner(manageRepository, stockUniverse, klineSource, stockProfiles, intradaySource)
+        }
+        val tailStore = remember { TailStore(File(applicationContext.filesDir, TailStore.DIR)) }
+        val tailUi = remember(tailRunner, manageState.pools) {
+            TailUiDeps(tailRunner, tailStore, tailScheduler, manageState.pools)
+        }
+        val ctx = remember(tailUi) {
             ManagerContext(
                 repository = manageRepository,
                 router = sourceRouter,
@@ -168,6 +178,7 @@ class MainActivity : ComponentActivity() {
                 messenger = Messenger({}, {}),
                 backtester = PoolBacktester(klineSource),
                 backtests = PoolBacktestStore(File(applicationContext.filesDir, PoolBacktestStore.FILE_NAME)),
+                tail = tailUi,
             )
         }
         val history = remember {
@@ -180,16 +191,7 @@ class MainActivity : ComponentActivity() {
         }
         var symbolSnaps by remember { mutableStateOf<Map<String, SymbolSnapshot>>(emptyMap()) }
         val runner = remember { StrategyRunner(manageRepository, stockUniverse, klineSource, stockProfiles) }
-        // 尾盘战法：运行器 + 落盘 + 排程；池列表跟着 manageState 变，页面 chip 才能及时出现新池
-        val tailRunner = remember {
-            TailRunner(manageRepository, stockUniverse, klineSource, stockProfiles, intradaySource)
-        }
-        val tailStore = remember { TailStore(File(applicationContext.filesDir, TailStore.DIR)) }
         val holdingDeps = remember { HoldingDeps(manageRepository, sourceRouter, stockUniverse, klineSource, details) }
-        val manageState by manageRepository.state.collectAsState()
-        val tailUi = remember(tailRunner, manageState.pools) {
-            TailUiDeps(tailRunner, tailStore, tailScheduler, manageState.pools)
-        }
         val holdings = remember(manageState.holdings) {
             manageState.holdings.associate { it.symbol to it.costPrice }
         }
@@ -244,6 +246,12 @@ class MainActivity : ComponentActivity() {
                             ctx = ctx,
                             initialTab = managerTab ?: ManageTab.SOURCE,
                             onBack = { managerTab = null },
+                            // 管理页里配完尾盘，直接落到选股页的尾盘模式跑一次
+                            onOpenTail = {
+                                managerTab = null
+                                page = STRATEGY_PAGE
+                                strategyUi.selectMode(StrategyMode.TAIL)
+                            },
                         ),
                         modifier = Modifier.fillMaxSize(),
                     )

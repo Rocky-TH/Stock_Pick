@@ -46,11 +46,13 @@ private const val TAB_UNDERLINE_WIDTH = 20
 private const val TAB_UNDERLINE_HEIGHT = 2
 private const val THIN_DIVIDER = 0.5
 
-/** 管理页的入参：依赖、默认页签、返回回调。 */
+/** 管理页的入参：依赖、默认页签、返回回调，以及「配置完尾盘直接去运行」的跳转。 */
 class ManagerRoute(
     val ctx: ManagerContext,
     val initialTab: ManageTab,
     val onBack: () -> Unit,
+    /** 从尾盘卡片跳到选股页的尾盘模式：管理归管理，运行仍在选股页。 */
+    val onOpenTail: () -> Unit = {},
 )
 
 /** 管理中心：同花顺式外壳（返回 + 标题 + 下划线页签），三块配置在一个页面内切换，写完立即同步给路由。 */
@@ -78,6 +80,7 @@ fun ManagerScreen(route: ManagerRoute, modifier: Modifier = Modifier) {
             messenger = Messenger(onError = { error = it }, onNotice = { notice = it }),
             backtester = ctx.backtester,
             backtests = ctx.backtests,
+            tail = ctx.tail,
         )
     }
     LaunchedEffect(notice) {
@@ -104,7 +107,7 @@ fun ManagerScreen(route: ManagerRoute, modifier: Modifier = Modifier) {
                 when (tab) {
                     ManageTab.SOURCE -> SourceTab(bound, snapshot)
                     ManageTab.POOL -> PoolTab(bound, snapshot, scope)
-                    ManageTab.STRATEGY -> StrategyTab(bound, snapshot)
+                    ManageTab.STRATEGY -> StrategyTab(bound, snapshot, route.onOpenTail)
                     ManageTab.CACHE -> CacheTab(bound)
                 }
             }

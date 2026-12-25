@@ -17,17 +17,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stockpick.core.designsystem.StockColors
 
-/** 紧凑 chip 的固定尺寸：比 Material FilterChip（32dp 高、带大内边距）矮一半，一屏能多放两行。 */
-private val CHIP_RADIUS = 4.dp
+/**
+ * 选择片的固定尺寸：比 Material FilterChip（32dp 高、带大内边距）矮，但比 M18 那版
+ * 的 22dp 高一档——11sp、3dp 竖内边距在真机上反馈"字太小、点不住"，
+ * 现在 13sp + 5dp 竖内边距约 28dp，仍是横滚一行的高度，点按面积明显变大。
+ */
+private val CHIP_RADIUS = 6.dp
 private val CHIP_BORDER = 0.5.dp
-private val CHIP_PADDING = PaddingValues(horizontal = 8.dp, vertical = 3.dp)
-private const val CHIP_FONT = 11
+private val CHIP_PADDING = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
+private const val CHIP_FONT = 13
 
 /**
- * 紧凑选择片：行情页的「全部A股 / 各股票池」、选股页的池与数量档位都用它。
+ * 紧凑选择片：行情页的「所有股票池 / 各股票池」、选股页的池与数量档位都用它。
  *
  * 为什么不用 Material 的 FilterChip：默认最小高度 32dp + 8dp 内边距，
- * 两行标签就把顶部撑掉 90dp；这里压到约 22dp，密度更接近券商 App。
+ * 两行标签就把顶部撑掉 90dp；这里按 13sp + 5dp 竖内边距压到约 28dp，
+ * 既比 FilterChip 紧凑，又保证 "100"/"尾盘战法" 这类标签点得住。
  */
 @Suppress("LongParameterList") // 文案 + 选中态 + 点击 + Modifier，Compose 组件的标准四件套，拆对象只会更难用
 @Composable

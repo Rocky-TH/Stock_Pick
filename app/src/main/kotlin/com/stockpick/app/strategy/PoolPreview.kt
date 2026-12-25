@@ -22,50 +22,65 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private const val NAME_FONT = 12
-private const val SUB_FONT = 10
+private const val NAME_FONT = 14
+private const val SUB_FONT = 11
 private const val SECOND = 1000.0
 private const val TIME_PATTERN = "MM-dd HH:mm"
 
 /**
- * 池头：池名 + 池内只数 + 上次运行摘要，整行可点收起/展开。
+ * 池头：池名 + 展开/收起，第二行给「池内只数 + 上次运行」。
  *
- * 点池名默认就把池内股票铺在下面（用户刚点的池，就是想看池里有什么），
- * 跑完策略后每行会补上得分与信号，不必再切到另一个列表。
+ * 两行排版的原因：字号从 12 提到 14 之后，一行放「池名（2 个池）· 池内 11 只 · 上次 12-25 21:44 入选 0/11」
+ * 必然被截成「上次 12-25 21:4…」，时间和入选数一起丢掉。拆开后池名和结论各自完整。
  */
 @Composable
 internal fun PoolHead(state: StrategyUiState) {
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(StockColors.Card)
             .clickable { state.togglePreview() }
-            .padding(horizontal = 12.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 12.dp, vertical = 7.dp),
     ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = poolScopeTitle(state),
+                color = StockColors.Text,
+                fontSize = NAME_FONT.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = if (state.previewOpen) "▴ 收起" else "▾ 展开",
+                color = StockColors.Accent,
+                fontSize = SUB_FONT.sp,
+                modifier = Modifier.padding(start = 6.dp),
+            )
+        }
         Text(
-            text = if (state.scopeName.isBlank()) "还没有股票池" else previewHeadline(state),
-            color = StockColors.Text,
-            fontSize = NAME_FONT.sp,
-            fontWeight = FontWeight.Medium,
+            text = poolScopeSummary(state),
+            color = StockColors.SubText,
+            fontSize = SUB_FONT.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            text = if (state.previewOpen) "▴ 收起" else "▾ 展开",
-            color = StockColors.Accent,
-            fontSize = SUB_FONT.sp,
-            modifier = Modifier.padding(start = 6.dp),
+            modifier = Modifier.padding(top = 1.dp),
         )
     }
     HorizontalDivider(color = StockColors.Divider, thickness = THIN_DIVIDER.dp)
 }
 
-/** 标题行：范围名 + 池数/只数 + 上次运行的一句话摘要。 */
-private fun previewHeadline(state: StrategyUiState): String {
-    val scope = if (state.isAllPools) "${state.scopeName}（${state.customPools.size} 个池）" else state.scopeName
-    val head = "$scope · 池内 ${state.poolTotal} 只"
+/** 第一行：范围名（「所有股票池」时补池数量）。 */
+private fun poolScopeTitle(state: StrategyUiState): String = when {
+    state.scopeName.isBlank() -> "还没有股票池"
+    state.isAllPools -> "${state.scopeName}（${state.customPools.size} 个池）"
+    else -> state.scopeName
+}
+
+/** 第二行：池内只数 + 上次运行的一句话结论。 */
+private fun poolScopeSummary(state: StrategyUiState): String {
+    val head = "池内 ${state.poolTotal} 只"
     val last = state.lastForPool ?: return "$head · 还没跑过"
     val time = SimpleDateFormat(TIME_PATTERN, Locale.CHINA).format(Date(last.ranAt))
     return "$head · 上次 $time 入选 ${last.picked}/${last.analyzed}"
@@ -79,14 +94,14 @@ internal fun PoolFilterRow(state: StrategyUiState) {
         modifier = Modifier
             .fillMaxWidth()
             .background(StockColors.Card)
-            .padding(horizontal = 12.dp, vertical = 3.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = if (state.onlyPicked) "只看入选 ▾" else "全部股票 ▾",
             color = StockColors.Accent,
             fontSize = SUB_FONT.sp,
-            modifier = Modifier.clickable { state.toggleOnlyPicked() },
+            modifier = Modifier.clickable { state.toggleOnlyPicked() }.padding(vertical = 4.dp),
         )
         Spacer(Modifier.weight(1f))
         Text("排序", color = StockColors.SubText, fontSize = SUB_FONT.sp)
@@ -97,7 +112,7 @@ internal fun PoolFilterRow(state: StrategyUiState) {
                 fontSize = SUB_FONT.sp,
                 fontWeight = if (sort == state.sort) FontWeight.SemiBold else FontWeight.Normal,
                 modifier = Modifier
-                    .padding(start = 8.dp)
+                    .padding(start = 10.dp, top = 4.dp, bottom = 4.dp)
                     .clickable { state.selectSort(sort) },
             )
         }

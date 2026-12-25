@@ -37,14 +37,18 @@ import kotlinx.coroutines.launch
 
 private const val REFRESH_MS = 15_000L
 private const val BIG_REFRESH_MS = 60_000L
-private const val TITLE_FONT = 14
-private const val HEADER_FONT = 11
-private const val SUB_FONT = 10
+private const val TITLE_FONT = 15
+private const val HEADER_FONT = 12
+private const val SUB_FONT = 11
 private const val CHIP_GAP = 6
 private const val BOTTOM_TRIGGER = 12
 private const val FOOTER_PAD_H = 12
 private const val FOOTER_PAD_V = 10
 private const val PAD_H = 10
+
+/** 范围 chip 条与卡片上边框之间的留白：贴边那条灰线压着 chip，看起来像被裁掉了一截。 */
+private const val SCOPE_PAD_TOP = 8
+private const val SCOPE_PAD_BOTTOM = 2
 
 /** 范围选项：id 用 [SCOPE_POOLS] 或池 id。 */
 internal class QuoteScopeOption(val id: String, val label: String)
@@ -170,11 +174,13 @@ private fun FeedWiring(feed: QuoteFeed, listState: LazyListState, scope: Corouti
     }
 }
 
-/** 范围选择条：横向可滚，选中的选项红底红字。 */
+/** 范围选择条：横向可滚，选中的选项红底红字；上下留白让 chip 与卡片边线分开。 */
 @Composable
 private fun ScopeBar(options: List<QuoteScopeOption>, scopeId: String, onSelect: (String) -> Unit) {
     LazyRow(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = PAD_H.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = PAD_H.dp, end = PAD_H.dp, top = SCOPE_PAD_TOP.dp, bottom = SCOPE_PAD_BOTTOM.dp),
         horizontalArrangement = Arrangement.spacedBy(CHIP_GAP.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -189,7 +195,7 @@ private fun ScopeBar(options: List<QuoteScopeOption>, scopeId: String, onSelect:
 private fun BoardHeader(board: BoardState) {
     val feed = board.feed
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = PAD_H.dp, vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = PAD_H.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(board.label, color = StockColors.Text, fontSize = TITLE_FONT.sp, fontWeight = FontWeight.SemiBold)

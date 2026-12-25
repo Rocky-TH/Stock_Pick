@@ -46,11 +46,19 @@ private val INDEX_NAMES = mapOf(
     "399006.SZ" to "创业板",
 )
 private const val REFRESH_MS = 15_000L
-private const val INDEX_NAME_FONT = 9
-private const val INDEX_VALUE_FONT = 11
-private const val INDEX_PERCENT_FONT = 8
-private const val INDEX_GAP = 2
-private const val INDEX_PAD_V = 4
+
+/**
+ * 指数条字号：名称 11、点位 14、涨跌幅 11。
+ *
+ * 9/11/8 那套在 1080 宽的机器上点开是能读，但离开手机 20 厘米就看不清——
+ * 用户三次反馈「字体太小」，这里一次抬到位：三列均分 360dp 下每列约 116dp，
+ * 点位最长 8 个字符（11234.56）配 6 个字符的涨跌幅刚好占满，仍保持单行不换行。
+ */
+private const val INDEX_NAME_FONT = 11
+private const val INDEX_VALUE_FONT = 14
+private const val INDEX_PERCENT_FONT = 11
+private const val INDEX_GAP = 3
+private const val INDEX_PAD_V = 5
 private const val INDEX_PAD_H = 6
 private const val PERCENT = 100.0
 

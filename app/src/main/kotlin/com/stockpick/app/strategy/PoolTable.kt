@@ -29,20 +29,26 @@ import com.stockpick.domain.market.spi.UniverseEntry
 import com.stockpick.domain.strategy.model.StrategyResult
 import java.util.Locale
 
-private const val ROW_HEIGHT = 36
-private const val HEADER_FONT = 10
-private const val NAME_FONT = 12
-private const val NAME_LINE = 14
-private const val SUB_LINE = 11
-private const val PRICE_FONT = 13
-private const val SIGNAL_FONT = 9
+/**
+ * 行高与字号：36dp / 12sp 那版在真机上反馈「字小、行挤」。
+ *
+ * 现在 52dp 两行（名称 14 + 副标题 11），现价 15、得分 15、信号 10——数字列仍钉 fontScale 1.0，
+ * 名称列跟系统设置走；列权重按新字号重算：名称 1.45、信号 1.7，加起来仍是 5.85。
+ */
+private const val ROW_HEIGHT = 52
+private const val HEADER_FONT = 11
+private const val NAME_FONT = 14
+private const val NAME_LINE = 18
+private const val SUB_LINE = 13
+private const val PRICE_FONT = 15
+private const val SIGNAL_FONT = 10
 private const val PERCENT = 100.0
 private const val SCORE_STRONG = 80.0
 private const val SCORE_MID = 60.0
-private const val W_NAME = 1.25f
-private const val W_PRICE = 1.0f
-private const val W_SCORE = 0.7f
-private const val W_SIGNAL = 1.9f
+private const val W_NAME = 1.35f
+private const val W_PRICE = 1.15f
+private const val W_SCORE = 0.75f
+private const val W_SIGNAL = 1.6f
 
 /** 单元格样式：权重 + 字号，避免每个格子都传两遍数字。 */
 private class CellStyle(val weight: Float, val fontSize: Int)
@@ -77,7 +83,7 @@ internal fun PoolTableHeader() {
         modifier = Modifier
             .fillMaxWidth()
             .background(StockColors.Card)
-            .padding(horizontal = 12.dp, vertical = 3.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         HeaderCell("名称/代码", HEADER_NAME)
@@ -113,7 +119,7 @@ internal fun PoolRow(data: PoolRowData, onClick: () -> Unit) {
             // heightIn 而不是 height：系统字体放大时行高跟着长，不把副标题切一半
             .heightIn(min = ROW_HEIGHT.dp)
             .then(if (result == null && snap == null) Modifier else Modifier.clickable(onClick = onClick))
-            .padding(horizontal = 12.dp, vertical = 3.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         NameCell(data, passed)

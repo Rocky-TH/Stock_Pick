@@ -35,19 +35,28 @@ internal const val LIMIT_LARGE = 200
 /** 数量档位；[FULL_POOL] 表示跑整池（全 A 约 5565 只）。 */
 internal val LIMIT_OPTIONS = listOf(LIMIT_SMALL, LIMIT_MID, LIMIT_LARGE, FULL_POOL)
 
-internal const val CHIP_FONT = 11
-internal const val NOTE_FONT = 10
-internal const val ROW_FONT = 13
+/**
+ * 工具条与摘要的字号：chip 13、说明 11、行内正文 14。
+ *
+ * M18 那版为了「一屏多放两行」把 chip 压到 11sp/22dp、说明压到 10sp，
+ * 真机反馈是「组件太小、高度差太大」。现在 chip 约 28dp、按钮约 34dp，
+ * 两者只差 6dp，视觉上是同一档控件；行距从 4dp 放到 8dp，标签不再连成一片。
+ */
+internal const val CHIP_FONT = 13
+internal const val NOTE_FONT = 11
+internal const val ROW_FONT = 14
 internal const val THIN_DIVIDER = 0.5
-internal const val BUTTON_RADIUS = 4
-internal const val COMPACT_GAP = 6
+internal const val BUTTON_RADIUS = 6
+internal const val COMPACT_GAP = 8
+internal const val TOOL_GAP = 8
+internal const val TOOL_PAD_V = 7
 
 /**
  * 顶部工具条：第一行选股票池，第二行选打法（综合选股 / 尾盘战法），
  * 第三行按打法切换控件：综合给「数量档位 + 仅缓存 + 运行」，尾盘给「定时状态 + 仅缓存 + 参数 + 运行」。
  *
- * 用自绘的紧凑 chip（约 22dp）替代 Material FilterChip（32dp + 内边距），
- * 三行标签合计仍压在约 90dp 内，把高度留给结果列表。
+ * 三行之间统一留 [TOOL_GAP]，控件高度按 28dp（chip）/ 34dp（按钮）排版，
+ * 不再出现"一片矮 chip 挨着一个高按钮"的参差感。
  */
 @Suppress("LongParameterList") // 状态 + 三个回调（运行/换池/尾盘参数），都是工具条直接要用的
 @Composable
@@ -61,7 +70,7 @@ internal fun StrategyToolbar(
         modifier = Modifier
             .fillMaxWidth()
             .background(StockColors.Card)
-            .padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 4.dp),
+            .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 6.dp),
     ) {
         PoolChips(state, onSelectPool)
         ModeChips(state)
@@ -79,8 +88,9 @@ internal fun StrategyToolbar(
 @Composable
 private fun ModeChips(state: StrategyUiState) {
     LazyRow(
-        modifier = Modifier.padding(top = 4.dp),
+        modifier = Modifier.padding(top = TOOL_GAP.dp),
         horizontalArrangement = Arrangement.spacedBy(COMPACT_GAP.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         item { Text("策略", color = StockColors.SubText, fontSize = NOTE_FONT.sp) }
         items(StrategyMode.entries.toList()) { mode ->
@@ -94,7 +104,7 @@ private fun ModeChips(state: StrategyUiState) {
 private fun TailControls(state: StrategyUiState, onRun: () -> Unit, onTailSettings: () -> Unit) {
     val tail = state.tail
     Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = TOOL_GAP.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -109,7 +119,7 @@ private fun TailControls(state: StrategyUiState, onRun: () -> Unit, onTailSettin
         Spacer(Modifier.weight(1f))
         if (tail != null) {
             CompactChip(text = "仅缓存", selected = state.offline, onClick = state::toggleOffline)
-            Spacer(Modifier.padding(horizontal = 3.dp))
+            Spacer(Modifier.padding(horizontal = 4.dp))
             CompactChip(text = "参数", selected = false, onClick = onTailSettings)
         }
         Button(
@@ -117,7 +127,7 @@ private fun TailControls(state: StrategyUiState, onRun: () -> Unit, onTailSettin
             enabled = !state.tailRunning && state.selectedPoolId != null,
             shape = RoundedCornerShape(BUTTON_RADIUS.dp),
             colors = ButtonDefaults.buttonColors(containerColor = StockColors.Accent),
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = TOOL_PAD_V.dp),
             modifier = Modifier.padding(start = 6.dp),
         ) {
             Text(if (state.tailRunning) "扫描中" else "运行", fontSize = CHIP_FONT.sp)
@@ -166,7 +176,7 @@ private fun PoolChips(state: StrategyUiState, onSelectPool: (String) -> Unit) {
             "还没有股票池：到「我的 → 股票池」新建，再用「搜索添加」挑股",
             color = StockColors.SubText,
             fontSize = NOTE_FONT.sp,
-            modifier = Modifier.padding(vertical = 3.dp),
+            modifier = Modifier.padding(vertical = 6.dp),
         )
         return
     }
@@ -194,7 +204,7 @@ private fun PoolChips(state: StrategyUiState, onSelectPool: (String) -> Unit) {
 @Composable
 private fun RunControls(state: StrategyUiState, onRun: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = TOOL_GAP.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         LimitChips(state, Modifier.weight(1f))
@@ -203,14 +213,19 @@ private fun RunControls(state: StrategyUiState, onRun: () -> Unit) {
             enabled = !state.running && state.selectedPoolId != null,
             shape = RoundedCornerShape(BUTTON_RADIUS.dp),
             colors = ButtonDefaults.buttonColors(containerColor = StockColors.Accent),
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = TOOL_PAD_V.dp),
             modifier = Modifier.padding(start = 6.dp),
         ) {
             Text(if (state.running) "分析中" else "运行", fontSize = CHIP_FONT.sp)
         }
     }
     if (!state.running && state.selectedPoolId == null) {
-        Text("先选一个股票池，再点「运行」", color = StockColors.SubText, fontSize = NOTE_FONT.sp)
+        Text(
+            "先选一个股票池，再点「运行」",
+            color = StockColors.SubText,
+            fontSize = NOTE_FONT.sp,
+            modifier = Modifier.padding(top = 2.dp),
+        )
     }
 }
 
@@ -253,11 +268,11 @@ internal fun StrategySummary(state: StrategyUiState, onToggleDetails: () -> Unit
         modifier = Modifier
             .fillMaxWidth()
             .background(StockColors.Card)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("入选 ", color = StockColors.SubText, fontSize = NOTE_FONT.sp)
-            Text("${report.picked}", color = StockColors.Accent, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Text("${report.picked}", color = StockColors.Accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Text(" / ${report.analyzed} 只", color = StockColors.SubText, fontSize = NOTE_FONT.sp)
             Spacer(Modifier.weight(1f))
             Text("${report.elapsedMs / SECOND}s", color = StockColors.SubText, fontSize = NOTE_FONT.sp)

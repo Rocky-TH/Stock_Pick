@@ -671,3 +671,50 @@
   last_run: 2026-12-25
   last_result: 通过
   evidence: tests/system/reports/STR-20261225-05-M25.md 第 4.2 节、docs/preview-m25-binding.png、docs/preview-m25-pools.png
+
+- id: STC-MGT-034
+  title: 策略管理页尾盘战法分组（定时开关、时点、上次摘要、参数弹窗）
+  requirement: REQ-20261226-01
+  scenario: S-05
+  priority: P0
+  preconditions:
+    - 已完成 M21 尾盘配置（files/tail/tail-config.json 存在）
+    - 至少有一个自建股票池
+  steps:
+    - 我的 → 策略参数 → 策略页签，滚动到五类之后
+    - 读「尾盘战法 独立战法」卡片上的定时开关与扫描/处置时点
+    - 点卡片上的「参数与定时」
+    - 改一个参数（如涨幅下限）后点「保存参数」，再关掉弹窗回看卡片
+  expected:
+    - 五类之后出现单独的「尾盘战法 · 独立战法」卡片，不再只藏在选股页模式里
+    - 卡片显示「扫描 MM-dd HH:mm · 处置 MM-dd HH:mm · 范围 <池名或所有股票池> · 扫描点 HH:mm」
+    - 有上次扫描时显示「上次 时间 · 范围 · 分析 N 只 · 可买 X / 观察 Y · 用时 Z 秒」，无记录时不显示该行
+    - 点「参数与定时」弹出「尾盘战法设置」：定时自动运行开关、下次扫描/次日处置、选股/评分/买入/卖出四组参数各带「调整」、保存参数与关闭
+    - 卡片底部写明尾盘不参与上面五类合并
+  automated: false
+  last_run: 2026-12-26
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261226-01-M26.md 第 4.1 节、docs/preview-m26-manage.png、docs/preview-m26-tailcard.png、docs/preview-m26-tailparams.png
+
+- id: STC-MGT-035
+  title: 尾盘定时范围在策略管理里切换即落盘并重排定时
+  requirement: REQ-20261226-01
+  scenario: S-05
+  priority: P1
+  preconditions:
+    - 策略管理页已滚到「尾盘战法」卡片
+    - 定时自动运行已开启，至少有两个自建池
+  steps:
+    - 点定时范围里的某个池 chip
+    - 读扫描行与卡片回执
+    - 杀进程重启，重新进入策略管理页看范围
+    - 从选股页顶部切换到另一个池，再手动点「运行」
+  expected:
+    - 点池 chip 后扫描行的「范围」立即变成该池名，并出现「已保存，定时生效」
+    - 重启后范围仍是刚选的池（已写回 tail-config.json 并重排了 WorkManager）
+    - 定时范围与选股页手动运行的范围互不改写：手动运行按选股页顶部选中的池跑
+    - 若配置里的池已被删除，卡片显示原始 id 而不是空白，可重选一次修正
+  automated: false
+  last_run: 2026-12-26
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261226-01-M26.md 第 4.2 节、docs/preview-m26-tailcard.png

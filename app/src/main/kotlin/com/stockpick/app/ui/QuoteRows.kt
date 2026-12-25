@@ -35,12 +35,12 @@ import com.stockpick.domain.strategy.model.SignalTag
 import com.stockpick.domain.strategy.spi.KlineSource
 import java.util.Locale
 
-private const val ROW_HEIGHT = 48
-private const val HEADER_FONT = 11
-private const val ROW_FONT = 13
-private const val PRICE_FONT = 14
-private const val SUB_FONT = 10
-private const val SUB_LINE = 12
+private const val ROW_HEIGHT = 52
+private const val HEADER_FONT = 12
+private const val ROW_FONT = 14
+private const val PRICE_FONT = 15
+private const val SUB_FONT = 11
+private const val SUB_LINE = 13
 private const val PERCENT = 100.0
 private const val QUOTE_LIMIT = 90
 private const val THIN_DIVIDER = 0.5
@@ -79,7 +79,7 @@ internal data class QuoteRowData(
 @Composable
 internal fun QuoteHeaderRow() {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 3.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         HeaderCell("名称/代码", W_NAME)
@@ -105,7 +105,7 @@ internal fun QuoteRow(data: QuoteRowData, onClick: () -> Unit) {
             // heightIn：系统字体放大时行高跟着长，副标题不会被切掉一半
             .heightIn(min = ROW_HEIGHT.dp)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 3.dp),
+            .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         QuoteNameCell(data, change)

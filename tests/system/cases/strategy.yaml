@@ -1121,3 +1121,44 @@
   last_run: 2026-12-25
   last_result: 通过
   evidence: tests/system/reports/STR-20261225-05-M25.md 第 4.1 节、docs/preview-m25-stock.png、docs/preview-m25-snapshot.png
+
+- id: STC-STR-053
+  title: 选股页工具条高度一致、池表重排后长价格与两行池头完整
+  requirement: REQ-20261226-01
+  scenario: S-05
+  priority: P1
+  preconditions:
+    - 股票池内至少 10 只股票，其中含千元级价格的票（如贵州茅台）
+  steps:
+    - 进入选股页，比较池 chip、模式 chip、「数量」档位与「运行」按钮的高度
+    - 选中「所有股票池」，读池头两行文案
+    - 观察池表各行：名称/代码、现价、涨幅、得分、信号
+  expected:
+    - chip 约 28dp、按钮约 34dp，三行工具条行距一致，不再出现 22 / 30 / 34dp 三种高度参差
+    - 池头为两行：第一行池名（如「所有股票池（2 个池）」）、第二行「池内 11 只 · 上次 MM-dd HH:mm 入选 x/y」，两行都完整不截断
+    - 池表行高约 52dp，名称 14sp、现价 15sp、信号 10sp；`1531.49` 这类 7 字符现价完整显示
+    - 「未入选·触发止损」这类长信号不被裁成半个字
+  automated: false
+  last_run: 2026-12-26
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261226-01-M26.md 第 4.4 节、docs/preview-m26-strategy.png
+
+- id: STC-STR-054
+  title: 从策略管理「去选股页运行」直达尾盘模式并保留上次结论
+  requirement: REQ-20261226-01
+  scenario: S-05
+  priority: P1
+  preconditions:
+    - 尾盘至少跑过一次（存在 TailBatch 记录）
+  steps:
+    - 策略管理页滚到「尾盘战法」卡片，点「去选股页运行 ›」
+    - 观察落地页面与策略模式选中态
+    - 读页面上的「上次扫描」摘要与逐票结论
+  expected:
+    - 管理中心弹层关闭，落到选股页且「尾盘战法」模式已选中（不需要再手点模式）
+    - 顶部出现「尾盘战法 定时 HH:mm 开」+「参数与定时」，下方是上次扫描的逐票结果（得分 + 淘汰首因）
+    - 未重跑时展示的是上次结论而不是空列表，重跑后按新结果刷新
+  automated: false
+  last_run: 2026-12-26
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261226-01-M26.md 第 4.5 节、docs/preview-m26-tailrun.png
