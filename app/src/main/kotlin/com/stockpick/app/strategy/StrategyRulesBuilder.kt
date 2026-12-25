@@ -1,8 +1,10 @@
 package com.stockpick.app.strategy
 
 import com.stockpick.core.common.Outcome
+import com.stockpick.domain.manage.model.StockPool
 import com.stockpick.domain.manage.model.StrategyCategory
 import com.stockpick.domain.manage.model.StrategyItem
+import com.stockpick.domain.market.spi.UniverseEntry
 import com.stockpick.domain.strategy.model.BuyMode
 import com.stockpick.domain.strategy.model.BuyRules
 import com.stockpick.domain.strategy.model.FilterRules
@@ -12,12 +14,14 @@ import com.stockpick.domain.strategy.model.RuleParams
 import com.stockpick.domain.strategy.model.RuleSpec
 import com.stockpick.domain.strategy.model.ScoreRules
 import com.stockpick.domain.strategy.model.SellRules
+import com.stockpick.domain.strategy.model.StrategyResult
 import com.stockpick.domain.strategy.model.StrategyRules
 
 /**
  * 管理页策略 → 引擎规则。停用或缺失的类别按"不参与"处理，
  * 而不是偷偷用默认值，否则用户在页面上关掉的规则会继续生效。
  */
+@Suppress("TooManyFunctions") // 五类各自的文案 + 绑定解析，拆类会让"同一套规则文案"分散到多处
 object StrategyRulesBuilder {
     fun from(strategies: List<StrategyItem>): StrategyRules {
         val pick = enabled(strategies, StrategyCategory.PICK)
@@ -33,6 +37,40 @@ object StrategyRulesBuilder {
             sell = sell?.let { RuleParams.sell(it.params) } ?: SellRules(enabled = false),
         )
     }
+
+    /**
+     * 某个股票池实际生效的策略清单。
+     *
+     * - 池没绑定（[StockPool.strategyIds] 为空）：跟随全局启用状态，行为与 M24 之前一致；
+     * - 池绑定了策略：只取这几条，并**强制视为启用**——绑定本身就是"这个池要跑它"，
+     *   不该因为全局关掉就悄悄变成空规则。绑定策略已删除的自然被过滤掉。
+     */
+    fun effective(strategies: List<StrategyItem>, pool: StockPool?): List<StrategyItem> {
+        val ids = pool?.strategyIds.orEmpty()
+        if (ids.isEmpty()) return strategies
+        val wanted = ids.toSet()
+        return strategies.filter { it.id in wanted }.map { it.copy(enabled = true) }
+    }
+
+    /** 绑定说明：「跟随全局」或「绑定 2 条：放量突破、短线快打」，池卡片与运行摘要共用。 */
+    fun bindingText(strategies: List<StrategyItem>, pool: StockPool?): String {
+        val ids = pool?.strategyIds.orEmpty()
+        if (ids.isEmpty()) return FOLLOW_GLOBAL
+        val names = strategies.filter { it.id in ids.toSet() }.map { it.name }
+        if (names.isEmpty()) return "绑定已失效（策略被删除）"
+        return "绑定 ${names.size} 条：${names.joinToString("、")}"
+    }
+
+    /** 池卡片上用的一行短说明：「跟随全局」或「绑定 2 条」。 */
+    fun bindingSummary(strategies: List<StrategyItem>, pool: StockPool): String {
+        val ids = pool.strategyIds.toSet()
+        if (ids.isEmpty()) return FOLLOW_GLOBAL
+        val count = strategies.count { it.id in ids }
+        // 绑的策略全被删掉时要说清"绑定失效"，不能显示成 0 条让人以为没绑过
+        return if (count == 0) "绑定已失效" else "绑定 $count 条"
+    }
+
+    const val FOLLOW_GLOBAL = "跟随全局"
 
     /** 运行结果页顶部的一句话说明，直接来自规则对象，避免 UI 手抄参数。 */
     fun describe(rules: StrategyRules): String {
@@ -182,7 +220,39 @@ data class RunReport(
     val fetched: Int = 0,
     /** 是否「仅用缓存」模式跑的：不发请求，未覆盖的票直接计入失败。 */
     val offline: Boolean = false,
+    /** 分池结论：单池时只有一条；「所有股票池」按各池绑定分别跑时，一池一条。 */
+    val groups: List<RunGroup> = emptyList(),
 )
+
+/** 一次运行里某个池的小结：用了哪套策略、跑了几只、选了几只、坏了几只。 */
+data class RunGroup(
+    val poolName: String,
+    /** 「跟随全局」或「绑定 2 条：…」。 */
+    val bindingText: String,
+    val analyzed: Int,
+    val picked: Int,
+    val failed: Int,
+    val rulesText: String,
+)
+
+/** 一批待跑的池：成分、该池的有效策略、编译好的规则与逐条清单。 */
+internal class PoolBatch(
+    val pool: StockPool,
+    val entries: List<UniverseEntry>,
+    val strategies: List<StrategyItem>,
+    val rules: StrategyRules,
+    val specs: List<RuleSpec>,
+) {
+    /** 这一批跑完后的分池小结。 */
+    fun reportOf(part: List<StrategyResult>): RunGroup = RunGroup(
+        poolName = pool.name,
+        bindingText = StrategyRulesBuilder.bindingText(strategies, pool),
+        analyzed = entries.size,
+        picked = part.count { it.passed },
+        failed = entries.size - part.size,
+        rulesText = StrategyRulesBuilder.describe(rules),
+    )
+}
 
 /** 空结果/空池时的统一失败封装。 */
 internal fun emptyPoolFailure(): Outcome<Nothing> =

@@ -79,16 +79,30 @@ data class StockPool(
      * 库里已有的分时也会被清掉——适合「只是拿来看看、不想占空间」的池。
      */
     val keepLocalData: Boolean = true,
+    /**
+     * 这个池绑定的策略 id：空表示**跟随全局**（按管理页各类的启用状态跑）。
+     *
+     * 绑定后该池只按这几条策略跑：同类的其他策略即使全局启用，也不参与这个池的评分与信号。
+     * 这样「龙头池用放量突破 + 短线快打」「低吸池用回踩买入」可以各跑各的，互不干扰。
+     */
+    val strategyIds: List<String> = emptyList(),
 ) {
     init {
         require(id.isNotBlank()) { "id must not be blank" }
         require(name.isNotBlank()) { "name must not be blank" }
         require(name.length <= NAME_LIMIT) { "name too long" }
         require(builtIn || kind == PoolKind.CUSTOM) { "non built-in pool must declare CUSTOM kind" }
+        require(strategyIds.size <= BIND_LIMIT) { "strategyIds too many" }
     }
+
+    /** 有没有绑定策略：false 表示这个池跟随全局启用状态。 */
+    val bound: Boolean get() = strategyIds.isNotEmpty()
 
     companion object {
         const val NAME_LIMIT = 20
+
+        /** 单池最多绑 8 条：五类各一条已够用，再多是没想清楚要跑什么。 */
+        const val BIND_LIMIT = 8
     }
 }
 

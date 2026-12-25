@@ -299,6 +299,7 @@ private fun overviewLine(report: RunReport, diff: RunDiff?): String = buildStrin
 private fun SummaryDetails(report: RunReport, diff: RunDiff?) {
     Column(verticalArrangement = Arrangement.spacedBy(1.dp), modifier = Modifier.padding(top = 3.dp)) {
         NoteLine("规则：${report.rulesText}", StockColors.SubText, maxLines = 3)
+        GroupLines(report.groups)
         NoteLine(
             buildString {
                 append("数据：")
@@ -319,9 +320,28 @@ private fun SummaryDetails(report: RunReport, diff: RunDiff?) {
     }
 }
 
+/**
+ * 分池结论：一池一行（池名 · 绑定 · 入选/分析 · 失败）。
+ *
+ * 单池时不重复渲染——概况行已经说了池名，规则行已带绑定说明；
+ * 「所有股票池」时各池可能绑不同策略，必须逐池列清，否则看不出哪套绑定在起作用。
+ */
 @Composable
-private fun NoteLine(text: String, color: Color, maxLines: Int = 2) {
-    Text(
+private fun GroupLines(groups: List<RunGroup>) {
+    if (groups.size <= 1) return
+    NoteLine("分池：", StockColors.SubText, maxLines = 1)
+    groups.forEach { group ->
+        NoteLine(
+            text = "  ${group.poolName} · ${group.bindingText} · 入选 ${group.picked}/${group.analyzed}" +
+                if (group.failed > 0) " · 失败 ${group.failed}" else "",
+            color = StockColors.SubText,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun NoteLine(text: String, color: Color, maxLines: Int = 2) {    Text(
         text = text,
         color = color,
         fontSize = NOTE_FONT.sp,

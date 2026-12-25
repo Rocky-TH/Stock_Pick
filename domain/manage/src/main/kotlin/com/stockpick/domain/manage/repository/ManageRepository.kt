@@ -147,6 +147,29 @@ class ManageRepository(
     }
 
     /**
+     * 股票池绑定策略：传空列表表示恢复「跟随全局」。
+     *
+     * 只保留当前存在的策略 id（策略被删掉后绑定要跟着失效，不能留一个指向空气的 id），
+     * 去重后按管理页的顺序排，最多 [StockPool.BIND_LIMIT] 条。
+     */
+    suspend fun setPoolStrategies(
+        poolId: String,
+        strategyIds: List<String>,
+    ): Outcome<ManageSnapshot> = commit { current ->
+        val target = current.pools.firstOrNull { it.id == poolId } ?: return@commit missing(poolId)
+        val known = current.strategies.map { it.id }.toSet()
+        val wanted = strategyIds.toSet()
+        // 以管理页的顺序为准：绑定顺序不影响引擎「每类取第一条」，只影响展示
+        val picked = current.strategies.map { it.id }.filter { it in wanted && it in known }
+        if (picked.size > StockPool.BIND_LIMIT) {
+            return@commit invalid("strategyIds", "单个股票池最多绑定 ${StockPool.BIND_LIMIT} 条策略")
+        }
+        if (picked == target.strategyIds) return@commit Outcome.Success(current)
+        val updated = current.pools.map { if (it.id == poolId) target.copy(strategyIds = picked) else it }
+        Outcome.Success(current.copy(pools = updated))
+    }
+
+    /**
      * 追加成分股（股票池「搜索添加」用）：保留原有成分，按输入顺序去重。
      * 与 [setPoolSymbols] 的区别是只做增量，不覆盖用户已有代码。
      *

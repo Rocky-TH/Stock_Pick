@@ -60,6 +60,8 @@ internal data class StockDetailData(
     val pnlPct: Double? = null,
     /** 条件筛选的淘汰理由；空表示没被条件筛掉。 */
     val filterNote: String? = null,
+    /** 策略结论的来源行（「上次运行 12-25 20:39 · MyPool」）；空表示本次没有落盘结论可回显。 */
+    val stamp: String? = null,
     /** 按生效策略逐条判定的提示；空表示本次运行没有逐条信息（如行情页打开）。 */
     val hints: List<StrategyHint> = emptyList(),
     /** 以下三项由 [extrasLoader] 异步补齐，传 null 表示这块不展示。 */
@@ -332,6 +334,14 @@ private fun InfoCell(label: String, value: String, modifier: Modifier) {
 @Composable
 private fun SignalLine(data: StockDetailData) {
     val text = if (data.signals.isEmpty()) "无买卖信号：维持观望" else "信号：" + data.signals.joinToString("、") { it.label }
+    data.stamp?.let { stamp ->
+        Text(
+            text = stamp,
+            color = StockColors.SubText,
+            fontSize = LABEL_FONT.sp,
+            modifier = Modifier.padding(horizontal = 12.dp).padding(top = 8.dp),
+        )
+    }
     Text(
         text = text,
         color = StockColors.SubText,

@@ -1,5 +1,7 @@
 package com.stockpick.app.manage
 
+import com.stockpick.app.backtest.PoolBacktestStore
+import com.stockpick.app.backtest.PoolBacktester
 import com.stockpick.app.storage.StockDatabase
 import com.stockpick.app.sync.MarketSyncService
 import com.stockpick.app.sync.SyncScheduler
@@ -34,6 +36,10 @@ class ManagerContext(
     val sync: MarketSyncService,
     val scheduler: SyncScheduler,
     val messenger: Messenger,
+    /** 池级历史回测：真实日线（本地库优先）+ 该池绑定的策略。 */
+    val backtester: PoolBacktester = PoolBacktester(klines),
+    /** 每池最近一次回测结论，进池即可回显。 */
+    val backtests: PoolBacktestStore? = null,
 )
 
 /** 执行一次管理写操作：成功则把数据源配置同步给路由器，失败只提示不动状态。 */

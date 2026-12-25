@@ -481,7 +481,10 @@ private fun StrategyDialogs(
     state.detail?.let {
         StrategyDetailDialog(it, onDismiss = state::closeDetail, barsOf = state::barsOf, details = details)
     }
-    state.snapshotDetail?.let { snap -> SnapshotDetailDialog(snap, onDismiss = state::closeDetail) }
+    // 上次快照与本次结果打开的是同一个股票面板：上半部分是股票本身，下半部分是策略结论
+    state.snapshotDetail?.let { snap ->
+        SnapshotStockDialog(snap, onDismiss = state::closeDetail, barsOf = state::barsOf, details = details)
+    }
     if (tailSettings && tailModel != null) TailSettingsDialog(tailModel, onDismiss = onCloseSettings)
 }
 

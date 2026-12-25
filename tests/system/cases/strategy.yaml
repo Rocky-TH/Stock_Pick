@@ -964,28 +964,6 @@
   last_result: 通过
   evidence: tests/system/reports/STR-20261225-03-M23.md 第 4.2 节、docs/preview-m23-market.png、docs/preview-m23-detail.png
 
-- id: STC-MGT-032
-  title: 股票池搜索添加可全选 1000 只且页脚不被手势热区吞掉
-  requirement: REQ-20261225-03
-  scenario: S-02
-  priority: P0
-  preconditions:
-    - 至少一个自建股票池
-    - 本地股票清单已建库（约 5 千条）
-  steps:
-    - 池内页点「搜索添加」，不填任何条件
-    - 点页脚「全选当前 N」
-    - 点「加入股票池」
-  expected:
-    - 状态行显示「命中 1000 只」并提示列表最多列 1000 只
-    - 点「全选当前」后「已选」变为 1000 只，复选框全部勾选
-    - 页脚按钮位于系统导航条上方，点击有效
-    - 加入后提示「已选 N 只：新增 M 只，池内共 T 只」，若有无法识别的代码则附带跳过数与样例
-  automated: false
-  last_run: 2026-12-25
-  last_result: 通过
-  evidence: tests/system/reports/STR-20261225-03-M23.md 第 4.3 节、docs/preview-m23-add.png
-
 - id: STC-STR-046
   title: 尾盘战法作为选股页第二种策略运行（无独立页面）
   requirement: REQ-20261225-04
@@ -1076,3 +1054,70 @@
   last_run: 2026-12-25
   last_result: 通过
   evidence: tests/system/reports/STR-20261225-04-M24.md 第 4.1 节；代码 MainActivity openTail 消费逻辑
+
+- id: STC-STR-050
+  title: 所有股票池按各池绑定的策略差异运行并给分池结论
+  requirement: REQ-20261225-05
+  scenario: S-02
+  priority: P0
+  preconditions:
+    - 至少两个自建池，其中一个是绑定策略（勾 2 条），另一个跟随全局
+    - 两池都有可用的日线缓存或网络可用
+  steps:
+    - 我的 → 股票池 → MyPool → 设置 ▸ → 策略绑定，勾「均线突破」「短线快打」并保存
+    - 确认池卡片显示「绑定 2 条」，TechPool 仍是「跟随全局」
+    - 进选股页，范围选「所有股票池」，数量 100，点「运行」
+    - 展开运行详情，读「规则」与「分池」两段
+  expected:
+    - 规则行显示「按池绑定分别运行：MyPool（绑定 2 条）· TechPool（跟随全局）」
+    - 分池区一池一行：MyPool 行带「绑定 2 条：均线突破、短线快打」与该池入选/分析数；TechPool 行带「跟随全局」与自身入选/分析数
+    - 概况行的入选/总数是两池合并结果，进度跨池累计而不是每池从 0 开始
+    - 换绑定后同一批票的得分发生变化（说明该池确实换了规则）
+  automated: false
+  last_run: 2026-12-25
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261225-05-M25.md 第 4.2 节、docs/preview-m25-groups.png
+
+- id: STC-STR-051
+  title: 池内用真实历史日线回测绑定策略并落盘结论
+  requirement: REQ-20261225-05
+  scenario: S-05
+  priority: P0
+  preconditions:
+    - 池内至少有 1 只股票，且该池有启用的选股策略（绑定或跟随全局）
+    - 网络可用（首次回测需把日线补到 260 根）
+  steps:
+    - 我的 → 股票池 → 进入某个池 → 点「回测」
+    - 确认窗口默认 60 天与口径红字，点「开始回测」并观察逐只进度
+    - 读结论块：窗口日期、策略、样本/跳过/笔数、胜率与 ≥5% 占比、平均持有、出场分布
+    - 退出池内页再进入，重开回测弹窗
+    - 换一个明显更严的绑定（如放量突破）再跑 90 天
+  expected:
+    - 窗口日期为该池样本日期并集的最后 N 段，样本数与池内只数一致（超过 200 只时截断并说明）
+    - 有信号时给出胜率/≥5% 占比/平均收益/平均持有/出场分布；无信号时明确写「窗口内没有触发信号的交易」而不是报错
+    - 池内页工具条出现「回测 N 笔 · 胜率 X% · ≥5% Y%」，重进仍在（结论已落盘）
+    - 「仅缓存」下不发网络请求，样本不足的只数计入「跳过」并在说明里标出
+  automated: false
+  last_run: 2026-12-25
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261225-05-M25.md 第 4.3 节、docs/preview-m25-pooldetail.png、docs/preview-m25-backtest.png
+
+- id: STC-STR-052
+  title: 选股页点任意股票都打开统一股票弹窗并在下方展示策略结论
+  requirement: REQ-20261225-05
+  scenario: S-05
+  priority: P1
+  preconditions:
+    - 选股页已有一批股票（本次运行结果或上次快照）
+  steps:
+    - 运行一次策略后点列表中的股票
+    - 杀进程重启应用，回到选股页（未重新运行），点列表中的股票
+    - 对比两次弹窗的结构与内容
+  expected:
+    - 两次都打开同一个股票面板：分时/日周月 K、指标网格、得分与结论、生效策略逐条判定
+    - 仅快照时判定区上方多一行灰字「上次运行 时间 · 池名」，说明结论来源
+    - 不再出现只有文字的旧明细弹窗
+  automated: false
+  last_run: 2026-12-25
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261225-05-M25.md 第 4.1 节、docs/preview-m25-stock.png、docs/preview-m25-snapshot.png

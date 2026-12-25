@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 
+@Suppress("TooManyFunctions") // 往返、兼容、坏档、迁移各占一条用例，拆类反而看不出一个文件的全貌
 class JsonManageStoreTest {
     @TempDir
     lateinit var dir: File
@@ -122,5 +123,30 @@ class JsonManageStoreTest {
         val target = snapshot.pools.first()
         store(file).save(snapshot.copy(pools = snapshot.pools.map { it.copy(keepLocalData = false) }))
         assertFalse(store(file).load()!!.pools.first { it.id == target.id }.keepLocalData)
+    }
+
+    @Test
+    fun `池绑定的策略 id 可往返`() = runTest {
+        val file = File(dir, JsonManageStore.FILE_NAME)
+        val snapshot = sample()
+        val target = snapshot.pools.first()
+        val bound = snapshot.pools.map { it.copy(strategyIds = listOf("stg-pick-1", "stg-sell-2")) }
+        store(file).save(snapshot.copy(pools = bound))
+        assertEquals(
+            listOf("stg-pick-1", "stg-sell-2"),
+            store(file).load()!!.pools.first { it.id == target.id }.strategyIds,
+        )
+    }
+
+    @Test
+    fun `老文件没有 strategies 键时按跟随全局读入`() = runTest {
+        val file = File(dir, JsonManageStore.FILE_NAME)
+        file.writeText(
+            """{"version":2,"pools":[{"id":"pool-old","name":"旧池","kind":"CUSTOM",""" +
+                """"symbols":["600519.SH"],"builtIn":false,"createdAt":1700000000000}]}""",
+        )
+        val loaded = store(file).load()!!.pools.first()
+        assertTrue(loaded.strategyIds.isEmpty())
+        assertFalse(loaded.bound)
     }
 }

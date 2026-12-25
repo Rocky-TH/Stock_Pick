@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.stockpick.app.strategy.StrategyRulesBuilder
 import com.stockpick.core.designsystem.StockColors
 import com.stockpick.domain.manage.model.ManageSnapshot
 import com.stockpick.domain.manage.model.PoolKind
@@ -46,6 +47,7 @@ private class PoolRowActions(val onOpen: () -> Unit, val onSettings: () -> Unit)
  * 列表页只回答"我有哪些池、各有多少票"，具体改哪只票要先进去——
  * 这样一屏能放更多池，也不会让四个按钮把每张卡片撑成一大块。
  */
+@Suppress("LongMethod") // 页面本体只有"进池页 / 列表 / 挂弹窗"三段，状态集中在这里才不会被拆散
 @Composable
 fun PoolTab(ctx: ManagerContext, snapshot: ManageSnapshot, scope: CoroutineScope) {
     var creating by remember { mutableStateOf(false) }
@@ -53,11 +55,18 @@ fun PoolTab(ctx: ManagerContext, snapshot: ManageSnapshot, scope: CoroutineScope
     var renaming by remember { mutableStateOf<StockPool?>(null) }
     var editing by remember { mutableStateOf<StockPool?>(null) }
     var deleting by remember { mutableStateOf<StockPool?>(null) }
+    var binding by remember { mutableStateOf<StockPool?>(null) }
     var detailId by remember { mutableStateOf<String?>(null) }
 
     val detail = detailId?.let { id -> snapshot.pools.firstOrNull { it.id == id } }
     if (detail != null) {
-        PoolDetailPage(ctx = ctx, pool = detail, scope = scope, onBack = { detailId = null })
+        PoolDetailPage(
+            ctx = ctx,
+            pool = detail,
+            strategies = snapshot.strategies,
+            scope = scope,
+            onBack = { detailId = null },
+        )
         return
     }
 
@@ -72,16 +81,19 @@ fun PoolTab(ctx: ManagerContext, snapshot: ManageSnapshot, scope: CoroutineScope
     PoolDialogs(
         ctx = ctx,
         scope = scope,
+        snapshot = snapshot,
         creating = creating,
         settings = settings,
         renaming = renaming,
         editing = editing,
         deleting = deleting,
+        binding = binding,
         onCreating = { creating = it },
         onSettingsChange = { settings = it },
         onRenaming = { renaming = it },
         onEditing = { editing = it },
         onDeleting = { deleting = it },
+        onBinding = { binding = it },
     )
 }
 
@@ -112,6 +124,7 @@ private fun PoolList(snapshot: ManageSnapshot, actions: PoolListActions) {
         snapshot.pools.forEach { pool ->
             PoolRow(
                 pool = pool,
+                binding = StrategyRulesBuilder.bindingSummary(snapshot.strategies, pool),
                 actions = PoolRowActions(onOpen = { actions.onOpen(pool) }, onSettings = { actions.onSettings(pool) }),
             )
         }
@@ -120,7 +133,7 @@ private fun PoolList(snapshot: ManageSnapshot, actions: PoolListActions) {
 }
 
 @Composable
-private fun PoolRow(pool: StockPool, actions: PoolRowActions) {
+private fun PoolRow(pool: StockPool, binding: String, actions: PoolRowActions) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = StockColors.Card),
@@ -140,7 +153,7 @@ private fun PoolRow(pool: StockPool, actions: PoolRowActions) {
                     color = StockColors.Text,
                 )
                 Text(
-                    text = "共 ${pool.symbols.size} 只",
+                    text = "共 ${pool.symbols.size} 只 · $binding",
                     fontSize = CARD_COUNT_FONT.sp,
                     color = StockColors.SubText,
                 )
@@ -150,22 +163,25 @@ private fun PoolRow(pool: StockPool, actions: PoolRowActions) {
     }
 }
 
-/** 池列表上的几个弹窗：新建、设置、改名、编辑代码、删除，集中挂载避免状态散在各处。 */
-@Suppress("LongParameterList") // 五个弹窗开关 + 五个写入回调，拆开只会把同一份状态拆成多层
+/** 池列表上的几个弹窗：新建、设置、改名、编辑代码、删除、策略绑定，集中挂载避免状态散在各处。 */
+@Suppress("LongParameterList", "LongMethod") // 六个弹窗开关 + 六个写入回调，拆开只会把同一份状态拆成多层
 @Composable
 private fun PoolDialogs(
     ctx: ManagerContext,
     scope: CoroutineScope,
+    snapshot: ManageSnapshot,
     creating: Boolean,
     settings: StockPool?,
     renaming: StockPool?,
     editing: StockPool?,
     deleting: StockPool?,
+    binding: StockPool?,
     onCreating: (Boolean) -> Unit,
     onSettingsChange: (StockPool?) -> Unit,
     onRenaming: (StockPool?) -> Unit,
     onEditing: (StockPool?) -> Unit,
     onDeleting: (StockPool?) -> Unit,
+    onBinding: (StockPool?) -> Unit,
 ) {
     PoolSetupDialogs(
         ctx = ctx,
@@ -182,6 +198,7 @@ private fun PoolDialogs(
         targets = SettingsTargets(
             rename = onRenaming,
             editSymbols = onEditing,
+            bind = onBinding,
             delete = onDeleting,
             dismiss = { onSettingsChange(null) },
         ),
@@ -194,12 +211,24 @@ private fun PoolDialogs(
         onEditing = onEditing,
         onDeleting = onDeleting,
     )
+    binding?.let { pool ->
+        PoolStrategyDialog(
+            pool = pool,
+            strategies = snapshot.strategies,
+            onSave = { ids ->
+                onBinding(null)
+                ctx.run(scope) { ctx.repository.setPoolStrategies(pool.id, ids) }
+            },
+            onDismiss = { onBinding(null) },
+        )
+    }
 }
 
 /** 设置弹窗里点了要输入的动作，先把设置弹窗关掉再开目标弹窗，交给宿主处理。 */
 private class SettingsTargets(
     val rename: (StockPool?) -> Unit,
     val editSymbols: (StockPool?) -> Unit,
+    val bind: (StockPool?) -> Unit,
     val delete: (StockPool?) -> Unit,
     val dismiss: () -> Unit,
 )
@@ -218,6 +247,7 @@ private fun PoolSettingsHost(
         pool = pool,
         onRename = { onDismiss(); targets.rename(pool) },
         onEditSymbols = { onDismiss(); targets.editSymbols(pool) },
+        onBindStrategy = { onDismiss(); targets.bind(pool) },
         onDelete = { onDismiss(); targets.delete(pool) },
         onKeepLocalData = { keep ->
             onDismiss()
@@ -295,17 +325,18 @@ private fun PoolEditDialogs(
 }
 
 /**
- * 池设置弹窗：改名、编辑代码、保留本地数据、删除。
+ * 池设置弹窗：改名、编辑代码、策略绑定、保留本地数据、删除。
  *
  * 保留本地数据在弹窗里直接切（一次点完即生效），改名与编辑代码需要输入，
  * 点开后先关本弹窗再打开输入框——避免两个 AlertDialog 叠在一起抢焦点。
  */
-@Suppress("LongParameterList") // 池配置弹窗：池 + 四个动作 + 关闭，是同一件事的六种输入
+@Suppress("LongParameterList") // 池配置弹窗：池 + 五个动作 + 关闭，是同一件事的七种输入
 @Composable
 fun PoolSettingsDialog(
     pool: StockPool,
     onRename: () -> Unit,
     onEditSymbols: () -> Unit,
+    onBindStrategy: () -> Unit,
     onDelete: () -> Unit,
     onKeepLocalData: (Boolean) -> Unit,
     onDismiss: () -> Unit,
@@ -318,6 +349,7 @@ fun PoolSettingsDialog(
                 Text("共 ${pool.symbols.size} 只", fontSize = CARD_COUNT_FONT.sp, color = StockColors.SubText)
                 SettingsAction("改名", "当前：${pool.name}", onRename)
                 SettingsAction("编辑代码", "逗号或换行分隔，整体替换", onEditSymbols)
+                SettingsAction("策略绑定", "${boundCountText(pool)} · 只让这个池跑指定策略", onBindStrategy)
                 KeepLocalDataRow(pool.keepLocalData, onKeepLocalData)
                 SettingsAction("删除股票池", "删除后池内代码一并移除", onDelete, danger = true)
             }

@@ -21,6 +21,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.stockpick.app.backtest.PoolBacktestStore
+import com.stockpick.app.backtest.PoolBacktester
 import com.stockpick.app.debug.MarketStatusScreen
 import com.stockpick.app.holdings.HoldingDeps
 import com.stockpick.app.holdings.HoldingsScreen
@@ -164,6 +166,8 @@ class MainActivity : ComponentActivity() {
                 sync = syncService,
                 scheduler = syncScheduler,
                 messenger = Messenger({}, {}),
+                backtester = PoolBacktester(klineSource),
+                backtests = PoolBacktestStore(File(applicationContext.filesDir, PoolBacktestStore.FILE_NAME)),
             )
         }
         val history = remember {

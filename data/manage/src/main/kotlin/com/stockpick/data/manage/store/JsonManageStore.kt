@@ -176,6 +176,8 @@ private data class PoolDto(
     val builtIn: Boolean = false,
     /** M11 新增；老文件没有这个键时按 true 读，保持升级前行为。 */
     val keepLocalData: Boolean = true,
+    /** M25 新增：该池绑定的策略 id；老文件没有这个键时为空，表示跟随全局。 */
+    val strategies: List<String> = emptyList(),
 ) {
     fun toDomain(): StockPool = StockPool(
         id = id,
@@ -184,11 +186,19 @@ private data class PoolDto(
         symbols = symbols,
         builtIn = builtIn,
         keepLocalData = keepLocalData,
+        strategyIds = strategies,
     )
 
     companion object {
-        fun from(pool: StockPool): PoolDto =
-            PoolDto(pool.id, pool.name, pool.kind.name, pool.symbols, pool.builtIn, pool.keepLocalData)
+        fun from(pool: StockPool): PoolDto = PoolDto(
+            id = pool.id,
+            name = pool.name,
+            kind = pool.kind.name,
+            symbols = pool.symbols,
+            builtIn = pool.builtIn,
+            keepLocalData = pool.keepLocalData,
+            strategies = pool.strategyIds,
+        )
     }
 }
 

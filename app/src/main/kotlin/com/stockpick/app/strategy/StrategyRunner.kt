@@ -67,9 +67,10 @@ class StrategyRunner(
      * 跑一批选股。[limit] 为 0 表示跑整池（全 A 约 5565 只），否则钳在 10..200。
      * [offline] 为 true 时只用本地缓存日线，不发任何行情请求（缓存没覆盖的票计入失败）。
      *
-     * [poolId] 传 [ALL_POOLS_ID] 时跑「所有股票池」的合并清单。
+     * [poolId] 传 [ALL_POOLS_ID] 时按**各池绑定的策略分别跑**：每个池一套规则、一批进度，
+     * 结果合并后由 [RunReport.groups] 给出分池结论；总量仍受 [limit] 约束（按池顺序累加）。
      */
-    @Suppress("LongParameterList") // 入口签名固定：池、条数、是否离线、进度回调
+    @Suppress("LongParameterList", "LongMethod") // 入口签名固定：池、条数、是否离线、进度回调；流程是"分批→逐批跑→合并结论"
     suspend fun run(
         poolId: String,
         limit: Int,
@@ -77,58 +78,102 @@ class StrategyRunner(
         onProgress: (Int, Int) -> Unit,
     ): Outcome<RunReport> {
         val snapshot = repository.state.value
-        val pool = when (val resolved = resolvePool(snapshot, poolId)) {
-            is Outcome.Success -> resolved.data
-            is Outcome.Failure -> return resolved
+        val batches = when (val planned = planBatches(snapshot, poolId, limit)) {
+            is Outcome.Success -> planned.data
+            is Outcome.Failure -> return planned
         }
-        val entries = resolveEntries(pool).applyLimit(limit)
-        if (entries.isEmpty()) {
-            return Outcome.Failure(AppError.InvalidConfig("pool", "股票池为空或成分未就绪"))
-        }
-        val rules = StrategyRulesBuilder.from(snapshot.strategies)
-        val specs = StrategyRulesBuilder.hintSpecs(snapshot.strategies)
+        val total = batches.sumOf { it.entries.size }
         val costs = snapshot.holdings.associate { it.symbol to it.costPrice }
         val before = klines.stats()
         val startedAt = clock()
-        val ctx = AnalyzeContext(rules, costs, factsOf(entries.map { it.symbol }, rules), specs)
-        val results = analyzeAll(entries, ctx, offline, onProgress)
+        val tally = FailureTally()
+        val counter = AtomicInteger(0)
+        val results = mutableListOf<StrategyResult>()
+        val groups = mutableListOf<RunGroup>()
+        for (batch in batches) {
+            val facts = factsOf(batch.entries.map { it.symbol }, batch.rules)
+            val ctx = AnalyzeContext(batch.rules, costs, facts, batch.specs, tally)
+            val part = analyzeAll(batch.entries, ctx, offline, total, counter, onProgress)
+            results += part
+            groups += batch.reportOf(part)
+        }
         val after = flushStats()
         return Outcome.Success(
             RunReport(
                 results = StrategyEngine.rank(results).stripStrategyBars(),
-                analyzed = entries.size,
-                failed = ctx.failedCount(),
-                failureSample = ctx.sample(),
-                failureBreakdown = ctx.breakdown(),
+                analyzed = total,
+                failed = tally.count(),
+                failureSample = tally.sampleText(),
+                failureBreakdown = tally.breakdown(),
                 picked = results.count { it.passed },
                 elapsedMs = clock() - startedAt,
-                rulesText = StrategyRulesBuilder.describe(rules),
-                poolName = pool.name,
+                rulesText = summarize(batches),
+                poolName = if (batches.size == 1) batches.first().pool.name else ALL_POOLS_NAME,
                 heldCount = results.count { it.costPrice != null },
                 fullPool = limit <= 0,
                 filtered = results.count { it.filterNote != null },
                 cacheHits = (after.hits - before.hits).coerceAtLeast(0),
                 fetched = (after.misses - before.misses).coerceAtLeast(0),
                 offline = offline,
+                groups = groups,
             ),
         )
     }
 
     /**
-     * 把池 id 解析成真正可跑的池：虚拟 id「所有股票池」合并自建池，其余按 id 查；
-     * 顺带确认至少有一条策略是启用的，省得跑一圈全是空结论。
+     * 把池 id 拆成"每池一批"：单池一批；「所有股票池」按自建池顺序各一批。
+     *
+     * 每批各自带上该池的有效策略与编译好的规则——这是"不同池跑不同策略"的落点。
+     * [limit] 是本次总量上限，按池顺序累减，避免多池时总只数失控。
      */
-    private fun resolvePool(snapshot: ManageSnapshot, poolId: String): Outcome<StockPool> {
-        if (!StrategyRulesBuilder.hasAnyEnabled(snapshot.strategies)) {
+    private suspend fun planBatches(
+        snapshot: ManageSnapshot,
+        poolId: String,
+        limit: Int,
+    ): Outcome<List<PoolBatch>> {
+        val pools = if (poolId == ALL_POOLS_ID) {
+            snapshot.pools.filter { it.kind == PoolKind.CUSTOM && it.symbols.isNotEmpty() }
+        } else {
+            val one = snapshot.pools.firstOrNull { it.id == poolId }
+                ?: return Outcome.Failure(AppError.InvalidConfig("pool", "股票池不存在：$poolId"))
+            listOf(one)
+        }
+        if (pools.isEmpty()) {
+            return Outcome.Failure(
+                AppError.InvalidConfig("pool", "还没有自建股票池：先到「我的 → 股票池」新建并添加股票"),
+            )
+        }
+        val out = mutableListOf<PoolBatch>()
+        var budget = if (limit <= 0) Int.MAX_VALUE else limit.coerceIn(MIN_LIMIT, MAX_LIMIT)
+        for (pool in pools) {
+            val entries = resolveEntries(pool).take(budget)
+            if (entries.isEmpty()) continue
+            budget -= entries.size
+            val strategies = StrategyRulesBuilder.effective(snapshot.strategies, pool)
+            out += PoolBatch(
+                pool = pool,
+                entries = entries,
+                strategies = strategies,
+                rules = StrategyRulesBuilder.from(strategies),
+                specs = StrategyRulesBuilder.hintSpecs(strategies),
+            )
+            if (budget <= 0) break
+        }
+        if (out.isEmpty()) return emptyPoolFailure()
+        if (out.none { StrategyRulesBuilder.hasAnyEnabled(it.strategies) }) {
             return Outcome.Failure(AppError.InvalidConfig("strategy", "所有选股/买卖策略均已停用"))
         }
-        return if (poolId == ALL_POOLS_ID) {
-            mergedPool(snapshot.pools)?.let { Outcome.Success(it) }
-                ?: Outcome.Failure(AppError.InvalidConfig("pool", "还没有自建股票池：先到「我的 → 股票池」新建并添加股票"))
-        } else {
-            snapshot.pools.firstOrNull { it.id == poolId }?.let { Outcome.Success(it) }
-                ?: Outcome.Failure(AppError.InvalidConfig("pool", "股票池不存在：$poolId"))
+        return Outcome.Success(out)
+    }
+
+    /** 结果页顶部的一句话：单池给规则明细；多池给"各池用了什么"的清单。 */
+    private fun summarize(batches: List<PoolBatch>): String {
+        val single = batches.singleOrNull()
+        if (single != null) return StrategyRulesBuilder.describe(single.rules)
+        val detail = batches.joinToString(" · ") {
+            "${it.pool.name}（${StrategyRulesBuilder.bindingSummary(it.strategies, it.pool)}）"
         }
+        return "按池绑定分别运行：$detail"
     }
 
     /** 缓存统计：覆盖只数、最新交易日、占用字节，给管理页的缓存卡片用。 */
@@ -153,20 +198,21 @@ class StrategyRunner(
     private fun List<UniverseEntry>.applyLimit(limit: Int): List<UniverseEntry> =
         if (limit <= 0) this else take(limit.coerceIn(MIN_LIMIT, MAX_LIMIT))
 
-    /** 并发跑完整批，进度回调只在完成一只时触发一次。 */
-    @Suppress("LongParameterList") // 内部编排：入口、上下文、离线开关、进度回调
+    /** 并发跑完整批，进度回调只在完成一只时触发一次（跨池共享计数与总数）。 */
+    @Suppress("LongParameterList") // 内部编排：入口、上下文、离线开关、总量、计数器、进度回调
     private suspend fun analyzeAll(
         entries: List<UniverseEntry>,
         ctx: AnalyzeContext,
         offline: Boolean,
+        total: Int,
+        counter: AtomicInteger,
         onProgress: (Int, Int) -> Unit,
     ): List<StrategyResult> = coroutineScope {
         val gate = Semaphore(parallel)
-        val done = AtomicInteger(0)
         entries.map { entry ->
             async(Dispatchers.IO) {
                 gate.withPermit { analyze(entry, ctx, offline) }.also {
-                    onProgress(done.incrementAndGet(), entries.size)
+                    onProgress(counter.incrementAndGet(), total)
                 }
             }
         }.awaitAll().filterNotNull()
@@ -251,31 +297,36 @@ class StrategyRunner(
         is Outcome.Failure -> emptyList()
     }
 
-    /** 一批运行的共享状态：规则 + 持仓成本 + 档案字段 + 逐条策略 + 失败计数与分类汇总。 */
+    /** 一批运行的共享状态：规则 + 持仓成本 + 档案字段 + 逐条策略 + 失败汇总。 */
     private class AnalyzeContext(
         val rules: StrategyRules,
         val costs: Map<String, Double>,
         val facts: Map<String, QuoteFacts> = emptyMap(),
         /** 每条启用策略各一份参数，用于逐条提示；为空则只出合并结论。 */
         val specs: List<RuleSpec> = emptyList(),
+        /** 失败汇总跨池共用：多池分批跑时，"这一轮坏了多少只"仍是一个总数。 */
+        val tally: FailureTally = FailureTally(),
     ) {
+        fun fail(error: AppError): StrategyResult? = tally.fail(error)
+    }
+
+    /** 失败计数与分类：样例只留第一条，汇总只在两种以上原因时给出。 */
+    private class FailureTally {
         private val failed = AtomicInteger(0)
-        private val failureSample = AtomicReference<String?>(null)
+        private val firstSample = AtomicReference<String?>(null)
         private val buckets = ConcurrentHashMap<String, AtomicInteger>()
 
-        /** 失败分类计数，便于全池跑时区分"网络不通"与"这只票历史太短"。 */
         fun fail(error: AppError): StrategyResult? {
             failed.incrementAndGet()
-            failureSample.compareAndSet(null, error.brief())
+            firstSample.compareAndSet(null, error.brief())
             buckets.computeIfAbsent(error.kind()) { AtomicInteger(0) }.incrementAndGet()
             return null
         }
 
-        fun failedCount(): Int = failed.get()
+        fun count(): Int = failed.get()
 
-        fun sample(): String? = failureSample.get()
+        fun sampleText(): String? = firstSample.get()
 
-        /** 只有两种以上原因才汇总；单一原因交给首条样例。 */
         fun breakdown(): String? {
             if (buckets.size <= 1) return null
             return buckets.entries.sortedByDescending { it.value.get() }

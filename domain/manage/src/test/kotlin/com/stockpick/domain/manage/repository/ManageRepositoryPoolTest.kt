@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 
 @Suppress("TooManyFunctions") // 池的增删改查与迁移各占一条用例，拆类反而看不到全貌
 class ManageRepositoryPoolTest {
@@ -183,5 +184,52 @@ class ManageRepositoryPoolTest {
         // 重复设置同一个值不报错
         assertTrue(repo.setPoolLocalData(pool.id, false) is Outcome.Success)
         assertFalse(repo.setPoolLocalData("pool-missing", true) is Outcome.Success)
+    }
+
+    @Test
+    fun `绑定策略按管理页顺序保存并落盘`() = runTest {
+        val store = FakeManageStore()
+        val repo = repository(store)
+        repo.load()
+        repo.createPool("绑定池", PoolKind.CUSTOM, "600519")
+        val pool = repo.state.value.pools.first()
+        val ids = repo.state.value.strategies.map { it.id }
+        // 倒序传入：落盘顺序仍按管理页（顺序影响"同类取第一条"的展示与生效）
+        assertTrue(repo.setPoolStrategies(pool.id, ids.take(3).reversed()) is Outcome.Success)
+        assertEquals(ids.take(3), repo.state.value.pools.first { it.id == pool.id }.strategyIds)
+
+        val reloaded = repository(store)
+        reloaded.load()
+        assertEquals(ids.take(3), reloaded.state.value.pools.first { it.id == pool.id }.strategyIds)
+    }
+
+    @Test
+    fun `绑定策略忽略未知 id 并可用空列表恢复跟随全局`() = runTest {
+        val repo = repository()
+        repo.load()
+        repo.createPool("跟随", PoolKind.CUSTOM, "600519")
+        val pool = repo.state.value.pools.first()
+        val first = repo.state.value.strategies.first().id
+
+        assertTrue(repo.setPoolStrategies(pool.id, listOf(first, "strategy-missing")) is Outcome.Success)
+        assertEquals(listOf(first), repo.state.value.pools.first { it.id == pool.id }.strategyIds)
+        assertTrue(repo.state.value.pools.first { it.id == pool.id }.bound)
+
+        // 空列表 = 清空绑定，回到跟随全局
+        assertTrue(repo.setPoolStrategies(pool.id, emptyList()) is Outcome.Success)
+        assertFalse(repo.state.value.pools.first { it.id == pool.id }.bound)
+        assertFalse(repo.setPoolStrategies("pool-missing", listOf(first)) is Outcome.Success)
+    }
+
+    @Test
+    fun `单池绑定超过上限时模型拒绝构造`() {
+        assertThrows<IllegalArgumentException> {
+            StockPool(
+                id = "pool-over",
+                name = "超限",
+                kind = PoolKind.CUSTOM,
+                strategyIds = List(StockPool.BIND_LIMIT + 1) { "strategy-$it" },
+            )
+        }
     }
 }

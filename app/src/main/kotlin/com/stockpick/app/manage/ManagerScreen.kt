@@ -76,6 +76,8 @@ fun ManagerScreen(route: ManagerRoute, modifier: Modifier = Modifier) {
             sync = ctx.sync,
             scheduler = ctx.scheduler,
             messenger = Messenger(onError = { error = it }, onNotice = { notice = it }),
+            backtester = ctx.backtester,
+            backtests = ctx.backtests,
         )
     }
     LaunchedEffect(notice) {
