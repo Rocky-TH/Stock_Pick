@@ -248,6 +248,7 @@ class MainActivity : ComponentActivity() {
                         state = strategyUi,
                         modifier = Modifier.fillMaxSize(),
                         details = details,
+                        pools = manageState.pools,
                     )
                     page == 2 -> TailScreen(
                         deps = tailUi,

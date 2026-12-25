@@ -149,6 +149,9 @@ class ManageRepository(
     /**
      * 追加成分股（股票池「搜索添加」用）：保留原有成分，按输入顺序去重。
      * 与 [setPoolSymbols] 的区别是只做增量，不覆盖用户已有代码。
+     *
+     * 认不出的代码（如 ETF 的 5/1 开头）会被跳过；调用方要报「跳过了几只」，
+     * 就用 [SymbolRules.normalize] 预先筛一遍再传进来。
      */
     suspend fun addPoolSymbols(poolId: String, symbols: List<String>): Outcome<ManageSnapshot> = commit { current ->
         val target = current.pools.firstOrNull { it.id == poolId } ?: return@commit missing(poolId)
@@ -159,7 +162,10 @@ class ManageRepository(
         if (codes.isEmpty()) return@commit invalid("symbols", "没有可添加的股票代码")
         val merged = (target.symbols + codes).distinct()
         if (merged.size > POOL_SYMBOL_LIMIT) {
-            return@commit invalid("symbols", "单个股票池最多 ${POOL_SYMBOL_LIMIT} 只")
+            return@commit invalid(
+                "symbols",
+                "单个股票池最多 $POOL_SYMBOL_LIMIT 只，当前 ${target.symbols.size} 只，本次待加 ${codes.size} 只",
+            )
         }
         val updated = current.pools.map { if (it.id == poolId) target.copy(symbols = merged) else it }
         Outcome.Success(current.copy(pools = updated))

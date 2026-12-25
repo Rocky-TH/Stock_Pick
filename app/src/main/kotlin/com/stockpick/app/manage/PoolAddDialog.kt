@@ -5,9 +5,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
@@ -31,6 +35,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.stockpick.core.common.Outcome
 import com.stockpick.core.designsystem.StockColors
+import com.stockpick.domain.manage.codec.SymbolRules
 import com.stockpick.domain.manage.model.PoolCandidate
 import com.stockpick.domain.manage.model.PoolFilter
 import com.stockpick.domain.manage.model.PoolFilterEngine
@@ -49,10 +54,13 @@ private const val FIELD_FONT = 12
 private const val ROW_FONT = 12
 private const val NOTE_FONT = 11
 private const val MIN_DIALOG_WIDTH = 0.96f
+private const val MIN_DIALOG_HEIGHT = 0.94f
+
+/** 提示里最多列几个被跳过的代码样例，再多就加「等」。 */
+private const val SKIP_SAMPLE = 3
 private const val CAP_WAN_YI = 10_000.0
 
-/** 输入停顿这么久才联网检索：逐字敲不会每按一下就打一次接口。 */
-private const val SEARCH_DEBOUNCE_MS = 450L
+/** 输入停顿这么久才联网检索：逐字敲不会每按一下就打一次接口。 */private const val SEARCH_DEBOUNCE_MS = 450L
 
 /** 市值展示：过万亿换成「万亿」，避免一长串「18514亿」把相邻价格挤在一起。 */
 internal fun capText(yi: Double?): String = when {
@@ -66,7 +74,7 @@ private fun stamp(at: Long): String = SimpleDateFormat("MM-dd HH:mm", Locale.CHI
 
 /** 股票池添加弹窗的可变状态：条件输入、候选全集、已选集合，以及在线检索兜底。 */
 @Suppress("TooManyFunctions") // 条件、候选、勾选、在线兜底都挂在同一个弹窗状态上，拆开要传更多参数
-private class PoolAddState(private val ctx: ManagerContext, private val pool: StockPool) {
+internal class PoolAddState(private val ctx: ManagerContext, private val pool: StockPool) {
     var keyword by mutableStateOf("")
     var minPrice by mutableStateOf("")
     var maxPrice by mutableStateOf("")
@@ -152,6 +160,9 @@ private class PoolAddState(private val ctx: ManagerContext, private val pool: St
 
     /** 当前列表条数：状态行上的「命中 N 只」与「全选当前」都以此为准。 */
     val matchCount: Int get() = results.size
+
+    /** 候选被上限截断了：提示用户还能靠关键词/条件缩小，而不是以为总共就这么几只。 */
+    val capped: Boolean get() = results.size >= PoolFilterEngine.MAX_RESULT
 
     /** 关键词在本地清单里有没有命中（不看价格/市值/行业）。 */
     val localKeywordHit: Int
@@ -281,7 +292,12 @@ fun PoolAddDialog(ctx: ManagerContext, pool: StockPool, scope: CoroutineScope, o
     }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
-            modifier = Modifier.fillMaxSize(MIN_DIALOG_WIDTH),
+            // 高度只占 94% 并让开导航栏：手势导航的底部热区会吃掉点击，
+            // 之前「全选当前 / 加入股票池」正好压在那条热区上，点上去没反应。
+            modifier = Modifier
+                .fillMaxWidth(MIN_DIALOG_WIDTH)
+                .fillMaxHeight(MIN_DIALOG_HEIGHT)
+                .windowInsetsPadding(WindowInsets.navigationBars),
             color = StockColors.Background,
         ) {
             Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
@@ -312,18 +328,36 @@ private fun submit(
     val codes = state.selected.toList()
     if (codes.isEmpty() || state.submitting) return
     val before = pool.symbols.size
+    // 先按同一套规则筛一遍：认不出的代码（ETF/基金等）不会进池，也不该悄悄消失
+    val skipped = codes.filter { SymbolRules.normalize(it) == null }
+    val addable = codes.size - skipped.size
     state.beginSubmit()
     scope.launch {
         when (val result = ctx.repository.addPoolSymbols(pool.id, codes)) {
             is Outcome.Success -> {
                 val total = result.data.pools.firstOrNull { it.id == pool.id }?.symbols?.size ?: before
                 state.endSubmit(null)
-                ctx.messenger.onNotice("已加入 ${codes.size} 只（新增 ${total - before} 只），池内共 $total 只")
+                ctx.messenger.onNotice(addNotice(codes.size, total - before, skipped, total))
                 onDismiss()
             }
-            is Outcome.Failure -> state.endSubmit("加入失败：${result.error}")
+            is Outcome.Failure -> state.endSubmit("加入失败：${result.error}（可加 $addable 只）")
         }
     }
+}
+
+/**
+ * 加入结果的提示：勾了几只、真正新增几只、被跳过哪些代码，一次说清。
+ *
+ * 之前只报「已加入 N 只（新增 M 只）」，被 [SymbolRules.normalize] 丢掉的代码完全不可见，
+ * 用户会以为"勾了 200 只却只加进去一半"。现在把跳过数与样例直接贴出来。
+ */
+@Suppress("LongParameterList") // 四个都是纯展示用的计数/列表，包一层 data class 反而更绕
+private fun addNotice(selected: Int, added: Int, skipped: List<String>, total: Int): String {
+    val head = "已选 $selected 只：新增 $added 只，池内共 $total 只"
+    if (skipped.isEmpty()) return head
+    val sample = skipped.take(SKIP_SAMPLE).joinToString("、")
+    val more = if (skipped.size > SKIP_SAMPLE) " 等" else ""
+    return "$head；跳过 ${skipped.size} 个无法识别的代码（$sample$more）"
 }
 
 @Composable
@@ -422,31 +456,6 @@ private fun RangeRow(
 }
 
 @Composable
-private fun StatusLine(state: PoolAddState, onRefresh: () -> Unit) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = statusText(state),
-                fontSize = NOTE_FONT.sp,
-                color = StockColors.SubText,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = onRefresh) { Text("刷新清单", fontSize = NOTE_FONT.sp) }
-        }
-        state.onlineNote?.let {
-            Text(it, fontSize = NOTE_FONT.sp, color = StockColors.Accent)
-        }
-    }
-}
-
-private fun statusText(state: PoolAddState): String = when {
-    state.loading && state.total > 0 -> "正在补抓库里缺失的档案 ${state.done}/${state.total}"
-    state.loading -> "正在查本地数据库…（库为空才联网拉清单）"
-    state.onlineBusy -> "本地清单没有命中，正在联网检索…"
-    else -> "命中 ${state.matchCount} 只 · 已选 ${state.selected.size} 只" + (state.note?.let { " · $it" } ?: "")
-}
-
-@Composable
 private fun ResultList(state: PoolAddState, modifier: Modifier) {
     val rows = state.results
     when {
@@ -464,32 +473,6 @@ private fun ResultList(state: PoolAddState, modifier: Modifier) {
                     checked = candidate.symbol in state.selected,
                     onToggle = { state.toggle(candidate.symbol) },
                 )
-            }
-        }
-    }
-}
-
-/**
- * 搜不到时的解释与出口：是关键词没命中（联网也没查到）、还是被价格/市值/行业条件筛掉了。
- * 给出「只按名称找」与「刷新清单」两条出路，而不是一句"没有符合条件的股票"就结束。
- */
-@Composable
-private fun NoResultHint(state: PoolAddState) {
-    Column(modifier = Modifier.padding(8.dp)) {
-        Text(
-            text = if (state.onlineBusy) {
-                "本地清单没有，正在联网检索…"
-            } else if (state.keyword.isNotBlank()) {
-                "没找到「${state.keyword.trim()}」：可能是本地清单里缺这只票，或价格/市值/行业条件把它筛掉了。"
-            } else {
-                "当前条件下没有股票：试着放宽价格/市值区间，或换个行业关键词。"
-            },
-            fontSize = NOTE_FONT.sp,
-            color = StockColors.SubText,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (state.keyword.isNotBlank() && state.filter.hasCondition) {
-                TextButton(onClick = state::clearConditions) { Text("只按名称找", fontSize = NOTE_FONT.sp) }
             }
         }
     }
@@ -520,7 +503,13 @@ private fun Footer(state: PoolAddState, onAdd: () -> Unit) {
         }
         Spacer(Modifier.weight(1f))
         Button(onClick = onAdd, enabled = state.selected.isNotEmpty() && !state.submitting) {
-            Text(if (state.submitting) "加入中…" else "加入股票池")
+            // 按钮宽度被页脚挤得只剩百来 px，默认 bodyLarge 字号会把「加入股票池」折成两行
+            Text(
+                text = if (state.submitting) "加入中…" else "加入股票池",
+                fontSize = ROW_FONT.sp,
+                maxLines = 1,
+                softWrap = false,
+            )
         }
     }
 }

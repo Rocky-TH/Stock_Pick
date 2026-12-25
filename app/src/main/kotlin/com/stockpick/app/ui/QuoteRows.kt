@@ -31,6 +31,7 @@ import com.stockpick.core.model.Quote
 import com.stockpick.domain.market.router.SourceRouter
 import com.stockpick.domain.market.spi.StockUniverse
 import com.stockpick.domain.strategy.model.DailyBar
+import com.stockpick.domain.strategy.model.SignalTag
 import com.stockpick.domain.strategy.spi.KlineSource
 import java.util.Locale
 
@@ -39,6 +40,7 @@ private const val HEADER_FONT = 11
 private const val ROW_FONT = 13
 private const val PRICE_FONT = 14
 private const val SUB_FONT = 10
+private const val SUB_LINE = 12
 private const val PERCENT = 100.0
 private const val QUOTE_LIMIT = 90
 private const val THIN_DIVIDER = 0.5
@@ -53,8 +55,14 @@ internal class QuoteDeps(
     val details: MarketDetailRepository,
 )
 
-/** 弹窗要展示的标的：代码、名称、当前报价（可能还没刷出来）。 */
-internal data class QuoteTarget(val code: String, val name: String, val quote: Quote?, val cost: Double? = null)
+/** 弹窗要展示的标的：代码、名称、当前报价（可能还没刷出来）、持仓成本与上次策略快照。 */
+internal data class QuoteTarget(
+    val code: String,
+    val name: String,
+    val quote: Quote?,
+    val cost: Double? = null,
+    val snap: SymbolSnapshot? = null,
+)
 
 /**
  * 行数据：报价 + 名称 + 可选持仓成本 + 可选上次策略快照。
@@ -112,31 +120,46 @@ internal fun QuoteRow(data: QuoteRowData, onClick: () -> Unit) {
     )
 }
 
-/** 名称列：第一行名称（持仓加「持」标），第二行按优先级给持仓成本 / 上次策略 / 代码。 */
+/** 名称列：第一行名称（持仓加「持」标），第二行结论/持仓，第三行策略关键指标。 */
 @Composable
 private fun RowScope.QuoteNameCell(data: QuoteRowData, change: Double) {
     val cost = data.cost
-    val costChange = cost?.let { (data.quote.last / it - 1.0) * PERCENT }
+    // 成本与盈亏一起算：有成本才有盈亏，拆成两个可空值反而要多判一次
+    val holding = cost?.let { it to (data.quote.last / it - 1.0) * PERCENT }
+    val snap = data.snap
     Column(modifier = Modifier.weight(W_NAME)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(data.name, color = StockColors.Text, fontSize = ROW_FONT.sp, maxLines = 1)
-            if (cost != null) HeldTag()
+            if (holding != null) HeldTag()
         }
-        val snap = data.snap
-        val sub = costChange?.let {
-            String.format(Locale.CHINA, "持 @%.2f  %+.1f%%", cost, it)
-        } ?: snap?.let(::strategySub) ?: data.quote.code
-        Text(
-            text = sub,
-            color = when {
-                costChange != null -> priceColor(costChange)
-                snap?.passed == true -> StockColors.Accent
-                else -> StockColors.SubText
-            },
-            fontSize = SUB_FONT.sp,
-            maxLines = 1,
-        )
+        if (holding != null) {
+            SubLine(
+                String.format(Locale.CHINA, "持 @%.2f  %+.1f%%", holding.first, holding.second),
+                priceColor(holding.second),
+            )
+        }
+        if (snap != null) {
+            if (holding == null) {
+                SubLine(verdictLine(snap), if (snap.passed) StockColors.Accent else StockColors.SubText)
+            }
+            val detail = snap.metricText.ifBlank { snap.signalText }
+            if (detail.isNotBlank()) SubLine(detail, StockColors.SubText)
+        } else if (holding == null) {
+            SubLine(data.quote.code, StockColors.SubText)
+        }
     }
+}
+
+/** 二级字：固定紧凑行高，系统字体放大时行间也不会被默认段距拉开。 */
+@Composable
+private fun SubLine(text: String, color: Color) {
+    Text(
+        text = text,
+        color = color,
+        fontSize = SUB_FONT.sp,
+        lineHeight = SUB_LINE.sp,
+        maxLines = 1,
+    )
 }
 
 @Composable
@@ -172,6 +195,7 @@ internal fun QuoteDetail(deps: QuoteDeps, target: QuoteTarget, onDismiss: () -> 
     val quote = target.quote
     val price = quote?.last ?: 0.0
     val cost = target.cost
+    val snap = target.snap
     StockDetailDialog(
         data = StockDetailData(
             code = target.code,
@@ -179,18 +203,30 @@ internal fun QuoteDetail(deps: QuoteDeps, target: QuoteTarget, onDismiss: () -> 
             price = price,
             changePct = quote?.let { changeOf(it) } ?: 0.0,
             bars = bars,
-            costPrice = cost,
-            pnlPct = cost?.takeIf { it > 0.0 }?.let { (price / it - 1.0) * PERCENT },
+            // 上次运行落盘的明细：行情页点开也能看到得分构成、指标与逐条判定
+            score = snap?.score,
+            passed = snap?.passed,
+            metrics = snap?.metrics?.toMetrics(),
+            signals = snap?.signals.orEmpty().mapNotNull(::signalTagOf),
+            costPrice = cost ?: snap?.costPrice,
+            pnlPct = cost?.takeIf { it > 0.0 }?.let { (price / it - 1.0) * PERCENT } ?: snap?.pnlPct,
+            filterNote = snap?.filterNote,
+            hints = snap?.hints.orEmpty().map { it.toHint() },
         ),
         onDismiss = onDismiss,
         extrasLoader = deps.details::load,
     )
 }
 
-/** 上次策略的一句话：入选打星 + 运行时间 + 得分，控制在副标题一行内。 */
-private fun strategySub(snap: SymbolSnapshot): String {
+/** 快照里的信号只存了标签，回读时按标签还原枚举，认不出的直接忽略。 */
+private fun signalTagOf(label: String): SignalTag? =
+    SignalTag.values().firstOrNull { it.label == label }
+
+/** 上次策略的结论行：入选打星 + 运行时间 + 得分 + 是否入选。 */
+private fun verdictLine(snap: SymbolSnapshot): String {
     val mark = if (snap.passed) "★" else ""
-    return "$mark${snap.timeText} ${String.format(Locale.CHINA, "%.0f", snap.score)}分"
+    val verdict = if (snap.passed) "入选" else "未选"
+    return "$mark${snap.timeText} ${String.format(Locale.CHINA, "%.0f", snap.score)}分 $verdict"
 }
 
 internal fun changeOf(quote: Quote): Double =

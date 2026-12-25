@@ -903,3 +903,85 @@
   last_run: 2026-12-25
   last_result: 通过
   evidence: tests/system/reports/STR-20261225-02-M22.md 第 4.3 节、docs/preview-m22-select-run.png、docs/preview-m22-font13.png
+
+- id: STC-STR-044
+  title: 顶部指数条两行三列且内容不被裁
+  requirement: REQ-20261225-03
+  scenario: S-02
+  priority: P1
+  preconditions:
+    - 应用已启动并取到三大指数报价
+  steps:
+    - 观察顶部指数条第一行是否只有交易所名称
+    - 观察第二行是否只有点位与涨跌幅，三列是否等分
+    - 系统字体调到 1.3 再看一遍
+  expected:
+    - 第一行「上证 / 深成 / 创业板」各占三分之一宽度、居中、单行
+    - 第二行「3557.74 -0.72%」形式，三列等分、单行、不裁字
+    - 1.3 倍字体下仍是两行三列，只有点位与涨跌幅字号固定不放大
+  automated: false
+  last_run: 2026-12-25
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261225-03-M23.md 第 4.1 节、docs/preview-m23-index.png
+
+- id: STC-STR-045
+  title: 二级字体两行时行距收紧
+  requirement: REQ-20261225-03
+  scenario: S-02
+  priority: P2
+  preconditions:
+    - 行情页有多只带两行副标题的股票
+  steps:
+    - 观察行情行「名称 / 时间与得分 / 指标」三行的垂直间距
+    - 进「我的」页观察各条目两行说明的间距
+  expected:
+    - 同一单元内两行文字的基线间距等于「字号 + 2」，不再出现 2 倍以上的空档
+    - 列表整体行高随之收紧，同屏可见条目数不变或增多
+  automated: false
+  last_run: 2026-12-25
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261225-03-M23.md 第 4.4 节、docs/preview-m23-market.png
+
+- id: STC-MKT-015
+  title: 行情页逐票回显策略明细并可从弹窗查看指标与逐条判定
+  requirement: REQ-20261225-03
+  scenario: S-02
+  priority: P0
+  preconditions:
+    - 已对某个股票池运行过策略
+  steps:
+    - 检查 files/strategy/symbol-results.json 中每只股票是否含 metrics 与 hints
+    - 进「行情」页观察每只股票下方两行副标题
+    - 点开某只股票，滚动查看「关键指标」与「生效策略并行提示」
+    - 杀掉进程重进，再核对这些内容是否仍在
+  expected:
+    - 落盘文件每票包含 13 个指标字段与带命中标记的逐条判定
+    - 行内显示「12-25 20:18 29分 未选」与「量比0.9 · 距高4.6%」
+    - 弹窗显示综合得分、结论、MA5/MA20/MA60/5 日动量/60 日位置/60 日回撤、命中信号、逐条判定
+    - 重启后内容不丢，无需重跑策略
+  automated: false
+  last_run: 2026-12-25
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261225-03-M23.md 第 4.2 节、docs/preview-m23-market.png、docs/preview-m23-detail.png
+
+- id: STC-MGT-032
+  title: 股票池搜索添加可全选 1000 只且页脚不被手势热区吞掉
+  requirement: REQ-20261225-03
+  scenario: S-02
+  priority: P0
+  preconditions:
+    - 至少一个自建股票池
+    - 本地股票清单已建库（约 5 千条）
+  steps:
+    - 池内页点「搜索添加」，不填任何条件
+    - 点页脚「全选当前 N」
+    - 点「加入股票池」
+  expected:
+    - 状态行显示「命中 1000 只」并提示列表最多列 1000 只
+    - 点「全选当前」后「已选」变为 1000 只，复选框全部勾选
+    - 页脚按钮位于系统导航条上方，点击有效
+    - 加入后提示「已选 N 只：新增 M 只，池内共 T 只」，若有无法识别的代码则附带跳过数与样例
+  automated: false
+  last_run: 2026-12-25
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261225-03-M23.md 第 4.3 节、docs/preview-m23-add.png

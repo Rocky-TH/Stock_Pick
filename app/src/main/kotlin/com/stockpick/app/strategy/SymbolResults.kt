@@ -1,5 +1,8 @@
 package com.stockpick.app.strategy
 
+import com.stockpick.domain.strategy.model.HintKind
+import com.stockpick.domain.strategy.model.StrategyHint
+import com.stockpick.domain.strategy.model.StrategyMetrics
 import com.stockpick.domain.strategy.model.StrategyResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -14,15 +17,91 @@ import java.util.Date
 import java.util.Locale
 
 private const val MAX_SIGNALS = 6
-private const val MAX_HINTS = 6
+private const val MAX_HINTS = 12
 private const val SNAP_TIME_PATTERN = "MM-dd HH:mm"
 
 /**
- * 一只票上次运行的结果快照：只留页面回显要用的字段。
+ * 快照里的评分构成与关键指标：只留数值，排版交给页面。
  *
- * 为什么不直接存整个 [StrategyResult]：它带着 60 根日线与十几个指标，
- * 几千只票落盘就是几兆，而页面默认只想显示"什么时候跑的、得分多少、有没有入选、命中了哪条信号"。
- * 想看完整评分构成时，本次刚跑完的直接用内存里的结果；只有快照的走轻量明细弹窗。
+ * 之前快照只存"得分 + 信号标签"，用户切回行情页只剩一句「18 分」，
+ * 看不到量比/回撤/均线这些判定依据；现在一并落盘，离线也能复盘。
+ */
+data class SnapshotMetrics(
+    val ma5: Double,
+    val ma20: Double,
+    val ma60: Double,
+    val volRatio: Double,
+    val position: Double,
+    val momentum5: Double,
+    val trend: Double,
+    val amount: Double,
+    val drawdownPct: Double,
+    val priorHigh: Double,
+    val avgVolume20: Double,
+    val closePos: Double,
+    val close: Double,
+) {
+    fun toMetrics(): StrategyMetrics = StrategyMetrics(
+        ma5 = ma5,
+        ma20 = ma20,
+        ma60 = ma60,
+        volRatio = volRatio,
+        position = position,
+        momentum5 = momentum5,
+        trend = trend,
+        amount = amount,
+        drawdownPct = drawdownPct,
+        priorHigh = priorHigh,
+        avgVolume20 = avgVolume20,
+        closePos = closePos,
+        close = close,
+    )
+
+    companion object {
+        fun of(metrics: StrategyMetrics): SnapshotMetrics = SnapshotMetrics(
+            ma5 = metrics.ma5,
+            ma20 = metrics.ma20,
+            ma60 = metrics.ma60,
+            volRatio = metrics.volRatio,
+            position = metrics.position,
+            momentum5 = metrics.momentum5,
+            trend = metrics.trend,
+            amount = metrics.amount,
+            drawdownPct = metrics.drawdownPct,
+            priorHigh = metrics.priorHigh,
+            avgVolume20 = metrics.avgVolume20,
+            closePos = metrics.closePos,
+            close = metrics.close,
+        )
+    }
+}
+
+/** 一条「按生效策略逐条判定」的落盘形态：命中与否都存，页面才能把没满足的条件也列出来。 */
+data class SnapshotHint(
+    val kind: HintKind,
+    val name: String,
+    val verdict: String,
+    val hit: Boolean,
+    val detail: String? = null,
+) {
+    /** 一行文案：有结论就「名称：结论」，只有名称时直接用名称。 */
+    val text: String get() = if (verdict.isBlank()) name else "$name：$verdict"
+
+    fun toHint(): StrategyHint = StrategyHint(
+        id = "snap-$name",
+        name = name,
+        kind = kind,
+        verdict = verdict,
+        detail = detail,
+        hit = hit,
+    )
+}
+
+/**
+ * 一只票上次运行的结果快照：页面回显要用的字段。
+ *
+ * 不带 60 根日线与原始报表明细（体积太大），但**评分构成、关键指标、逐条判定**都在，
+ * 所以行情页/选股页在重新点「运行」之前也能把上次的依据讲清楚。
  */
 data class SymbolSnapshot(
     val code: String,
@@ -36,15 +115,30 @@ data class SymbolSnapshot(
     val changePct: Double,
     val signals: List<String>,
     val filterNote: String?,
-    val hints: List<String>,
-    val costPrice: Double?,
-    val pnlPct: Double?,
+    val hints: List<SnapshotHint>,
+    val metrics: SnapshotMetrics? = null,
+    val costPrice: Double? = null,
+    val pnlPct: Double? = null,
 ) {
     /** 信号列文案：命中的标签优先，其次是筛选说明。 */
     val signalText: String get() = signals.joinToString("·").ifBlank { filterNote.orEmpty() }
 
     /** 运行时间（月-日 时:分）。 */
     val timeText: String get() = snapshotTimeText(ranAt)
+
+    /** 一行「量比0.9 · 距高4.6%」：行情页副标题第三行用它，只放两段以免被列宽截断。 */
+    val metricText: String
+        get() = metrics?.let {
+            String.format(
+                Locale.CHINA,
+                "量比%.1f · 距高%.1f%%",
+                it.volRatio,
+                kotlin.math.abs(it.drawdownPct),
+            )
+        }.orEmpty()
+
+    /** 逐条判定里没满足的条件条数，用于「还有 N 条不满足」的提示。 */
+    val missedHintCount: Int get() = hints.count { !it.hit }
 }
 
 /** 快照里的时间统一走这一个格式，列表与弹窗显示一致。 */
@@ -66,6 +160,7 @@ data class SymbolRunBatch(
  * 写读频率与体积都不同，混在一起会让「我的」页每次都要解析大文件。
  * 沿用同一套写法：org.json + 临时文件原子替换，坏文件按"没有历史"处理。
  */
+@Suppress("TooManyFunctions") // 读写 + 每个字段的编解码都收在仓储里，拆开就把 JSON 键散到多处
 class SymbolResultStore(private val file: File) {
 
     /** 全量读出来；页面启动时读一次，之后在内存里增删。 */
@@ -114,9 +209,16 @@ class SymbolResultStore(private val file: File) {
             changePct = result.changePct,
             signals = result.signals.map { it.label }.take(MAX_SIGNALS),
             filterNote = result.filterNote,
-            hints = result.hints.filter { it.hit }
-                .map { "${it.kind.label}·${it.name}：${it.verdict}" }
-                .take(MAX_HINTS),
+            hints = result.hints.take(MAX_HINTS).map { hint ->
+                SnapshotHint(
+                    kind = hint.kind,
+                    name = hint.name,
+                    verdict = hint.verdict,
+                    hit = hint.hit,
+                    detail = hint.detail,
+                )
+            },
+            metrics = SnapshotMetrics.of(result.metrics),
             costPrice = result.costPrice,
             pnlPct = result.pnlPct,
         )
@@ -133,7 +235,8 @@ class SymbolResultStore(private val file: File) {
         changePct = json.optDouble(KEY_CHANGE, 0.0),
         signals = json.optJSONArray(KEY_SIGNALS).toStringList(),
         filterNote = json.optString(KEY_FILTER_NOTE).takeIf(String::isNotBlank),
-        hints = json.optJSONArray(KEY_HINTS).toStringList(),
+        hints = json.optJSONArray(KEY_HINTS).toHintList(),
+        metrics = json.optJSONObject(KEY_METRICS)?.toSnapshotMetrics(),
         costPrice = json.optDouble(KEY_COST, Double.NaN).takeIf { !it.isNaN() },
         pnlPct = json.optDouble(KEY_PNL, Double.NaN).takeIf { !it.isNaN() },
     )
@@ -150,9 +253,77 @@ class SymbolResultStore(private val file: File) {
         put(KEY_CHANGE, snap.changePct)
         put(KEY_SIGNALS, JSONArray(snap.signals))
         put(KEY_FILTER_NOTE, snap.filterNote.orEmpty())
-        put(KEY_HINTS, JSONArray(snap.hints))
+        put(KEY_HINTS, JSONArray().apply { snap.hints.forEach { put(it.toJson()) } })
+        snap.metrics?.let { put(KEY_METRICS, it.toJson()) }
         snap.costPrice?.let { put(KEY_COST, it) }
         snap.pnlPct?.let { put(KEY_PNL, it) }
+    }
+
+    private fun SnapshotHint.toJson(): JSONObject = JSONObject().apply {
+        put(KEY_HINT_KIND, kind.name)
+        put(KEY_HINT_NAME, name)
+        put(KEY_HINT_VERDICT, verdict)
+        put(KEY_HINT_HIT, hit)
+        detail?.let { put(KEY_HINT_DETAIL, it) }
+    }
+
+    private fun SnapshotMetrics.toJson(): JSONObject = JSONObject().apply {
+        put(KEY_M_MA5, ma5)
+        put(KEY_M_MA20, ma20)
+        put(KEY_M_MA60, ma60)
+        put(KEY_M_VOL_RATIO, volRatio)
+        put(KEY_M_POSITION, position)
+        put(KEY_M_MOMENTUM5, momentum5)
+        put(KEY_M_TREND, trend)
+        put(KEY_M_AMOUNT, amount)
+        put(KEY_M_DRAWDOWN, drawdownPct)
+        put(KEY_M_PRIOR_HIGH, priorHigh)
+        put(KEY_M_AVG_VOLUME, avgVolume20)
+        put(KEY_M_CLOSE_POS, closePos)
+        put(KEY_M_CLOSE, close)
+    }
+
+    private fun JSONObject.toSnapshotMetrics(): SnapshotMetrics = SnapshotMetrics(
+        ma5 = optDouble(KEY_M_MA5, 0.0),
+        ma20 = optDouble(KEY_M_MA20, 0.0),
+        ma60 = optDouble(KEY_M_MA60, 0.0),
+        volRatio = optDouble(KEY_M_VOL_RATIO, 0.0),
+        position = optDouble(KEY_M_POSITION, 0.0),
+        momentum5 = optDouble(KEY_M_MOMENTUM5, 0.0),
+        trend = optDouble(KEY_M_TREND, 0.0),
+        amount = optDouble(KEY_M_AMOUNT, 0.0),
+        drawdownPct = optDouble(KEY_M_DRAWDOWN, 0.0),
+        priorHigh = optDouble(KEY_M_PRIOR_HIGH, 0.0),
+        avgVolume20 = optDouble(KEY_M_AVG_VOLUME, 0.0),
+        closePos = optDouble(KEY_M_CLOSE_POS, 0.0),
+        close = optDouble(KEY_M_CLOSE, 0.0),
+    )
+
+    /** 判定条件：新格式是对象数组；旧文件里是字符串数组，按「已命中」降级读出来。 */
+    private fun JSONArray?.toHintList(): List<SnapshotHint> {
+        if (this == null) return emptyList()
+        val list = ArrayList<SnapshotHint>(length())
+        for (index in 0 until length()) {
+            val item = optJSONObject(index)
+            if (item == null) {
+                optString(index).takeIf(String::isNotBlank)?.let {
+                    list.add(SnapshotHint(kind = HintKind.FILTER, name = it, verdict = "", hit = true))
+                }
+                continue
+            }
+            val kindName = item.optString(KEY_HINT_KIND)
+            val kind = HintKind.values().firstOrNull { it.name == kindName } ?: HintKind.FILTER
+            list.add(
+                SnapshotHint(
+                    kind = kind,
+                    name = item.optString(KEY_HINT_NAME),
+                    verdict = item.optString(KEY_HINT_VERDICT),
+                    hit = item.optBoolean(KEY_HINT_HIT, false),
+                    detail = item.optString(KEY_HINT_DETAIL).takeIf(String::isNotBlank),
+                ),
+            )
+        }
+        return list
     }
 
     /** org.json 的 JSONArray 没有 Kotlin 的集合扩展，只能按下标取。 */
@@ -202,7 +373,28 @@ class SymbolResultStore(private val file: File) {
         private const val KEY_SIGNALS = "signals"
         private const val KEY_FILTER_NOTE = "filterNote"
         private const val KEY_HINTS = "hints"
+        private const val KEY_METRICS = "metrics"
         private const val KEY_COST = "costPrice"
         private const val KEY_PNL = "pnlPct"
+
+        private const val KEY_HINT_KIND = "k"
+        private const val KEY_HINT_NAME = "n"
+        private const val KEY_HINT_VERDICT = "v"
+        private const val KEY_HINT_HIT = "h"
+        private const val KEY_HINT_DETAIL = "d"
+
+        private const val KEY_M_MA5 = "ma5"
+        private const val KEY_M_MA20 = "ma20"
+        private const val KEY_M_MA60 = "ma60"
+        private const val KEY_M_VOL_RATIO = "vr"
+        private const val KEY_M_POSITION = "pos"
+        private const val KEY_M_MOMENTUM5 = "mm5"
+        private const val KEY_M_TREND = "trend"
+        private const val KEY_M_AMOUNT = "amt"
+        private const val KEY_M_DRAWDOWN = "dd"
+        private const val KEY_M_PRIOR_HIGH = "ph"
+        private const val KEY_M_AVG_VOLUME = "av20"
+        private const val KEY_M_CLOSE_POS = "cpos"
+        private const val KEY_M_CLOSE = "close"
     }
 }

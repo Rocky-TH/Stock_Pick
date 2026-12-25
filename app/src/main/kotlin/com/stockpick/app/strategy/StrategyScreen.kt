@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
@@ -125,6 +126,23 @@ class StrategyUiState(
     /** 默认落在「所有股票池」：用户建池就是为了整体跑一遍；一个自建池都没有才退回第一个池。 */
     private fun defaultSelection(): String? =
         if (customPools.isEmpty()) pools.firstOrNull()?.id else StrategyRunner.ALL_POOLS_ID
+
+    /**
+     * 池列表跟着管理页走：新建/改名/删池之后 chip 与预览必须立刻一致。
+     *
+     * 早前 `pools` 只在 [load] 里读一次，删掉池再回到选股页还能看到那个池的 chip，
+     * 点它跑出来的是一份空清单——用户会以为"策略跑不出结果"。
+     */
+    fun syncPools(latest: List<StockPool>, scope: CoroutineScope) {
+        if (latest == pools) return
+        pools = latest
+        if (selectedPoolId != null && selectedPoolId != StrategyRunner.ALL_POOLS_ID &&
+            pools.none { it.id == selectedPoolId }
+        ) {
+            selectedPoolId = defaultSelection()
+        }
+        scope.launch { loadPoolContext() }
+    }
 
     /** 参与「所有股票池」的自建池（内置范围池不算，否则会退化成全市场）。 */
     val customPools: List<StockPool> get() = pools.filter { it.kind == PoolKind.CUSTOM }
@@ -347,14 +365,17 @@ internal const val DEFAULT_LIMIT = 100
 internal const val FULL_POOL = 0
 private const val MAX_HISTORY_CODES = 800
 
-@Suppress("LongParameterList") // 状态（由外置保留，切页不丢）+ 布局 + 详情取数，都是页面直接用的门面
+@Suppress("LongParameterList") // 状态（由外置保留，切页不丢）+ 布局 + 详情取数 + 最新池列表，都是页面直接用的门面
 @Composable
 fun StrategyScreen(
     state: StrategyUiState,
     modifier: Modifier = Modifier,
     details: MarketDetailRepository? = null,
+    pools: List<StockPool> = emptyList(),
 ) {
     val scope = rememberCoroutineScope()
+    // 管理页增删改池后，这里的 chip 与预览要跟着变，不能停在进来时那份池列表上
+    LaunchedEffect(pools) { state.syncPools(pools, scope) }
 
     Column(modifier = modifier.fillMaxSize().background(StockColors.Background)) {
         StrategyToolbar(state, onRun = { state.start(scope) }, onSelectPool = { state.selectPool(it, scope) })

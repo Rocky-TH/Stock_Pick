@@ -3,10 +3,14 @@
 
 package com.stockpick.core.designsystem
 
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.sp
 
 /**
  * 同花顺风格的配色：白底、A 股红涨绿跌、细分隔线。
@@ -34,6 +38,16 @@ fun priceColor(change: Double): Color = when {
     else -> StockColors.SubText
 }
 
+/**
+ * 全局默认文本样式：只钉字号，**不钉行高**。
+ *
+ * Material3 的 bodyLarge 带 24sp 行高，而本应用大量二级文字只有 10~11sp；
+ * 一旦折成两行，行距就是字号的 2 倍以上，看起来「空得慌」（用户多次反馈过）。
+ * 这里把行高留空，Compose 就按字体自身的自然行距排版（约为字号的 1.2 倍），
+ * 需要更紧的地方再由各页面显式给 lineHeight。
+ */
+private val CompactTextStyle = TextStyle(fontSize = 14.sp)
+
 private val LightColors = lightColorScheme(
     primary = StockColors.Accent,
     onPrimary = Color.White,
@@ -50,5 +64,9 @@ fun StockPickTheme(
     @Suppress("UNUSED_PARAMETER") darkTheme: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    MaterialTheme(colorScheme = LightColors, content = content)
+    MaterialTheme(colorScheme = LightColors) {
+        CompositionLocalProvider(LocalTextStyle provides CompactTextStyle) {
+            content()
+        }
+    }
 }

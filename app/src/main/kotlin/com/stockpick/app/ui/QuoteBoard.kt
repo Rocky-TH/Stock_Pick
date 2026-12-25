@@ -121,7 +121,7 @@ internal fun QuoteBoard(input: QuoteBoardInput, scope: QuoteScopeState, holdings
         label = options.firstOrNull { it.id == activeId }?.label ?: "所有股票池"
         heldCount = holdings.size
         onLoadMore = { coroutine.launch { feed.loadNext() } }
-        onPick = { row -> target = QuoteTarget(row.quote.code, row.name, row.quote, row.cost) }
+        onPick = { row -> target = QuoteTarget(row.quote.code, row.name, row.quote, row.cost, row.snap) }
     }
 
     Column(modifier = Modifier.fillMaxWidth().background(StockColors.Card)) {

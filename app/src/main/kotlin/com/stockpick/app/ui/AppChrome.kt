@@ -49,7 +49,7 @@ private const val REFRESH_MS = 15_000L
 private const val INDEX_NAME_FONT = 9
 private const val INDEX_VALUE_FONT = 11
 private const val INDEX_PERCENT_FONT = 8
-private const val CELL_GAP = 2
+private const val INDEX_GAP = 2
 private const val INDEX_PAD_V = 4
 private const val INDEX_PAD_H = 6
 private const val PERCENT = 100.0
@@ -61,8 +61,10 @@ private const val PERCENT = 100.0
 private const val INDEX_FONT_SCALE = 1.0f
 
 /**
- * 同花顺式顶部指数条：深色底、三列点位、红涨绿跌。
- * 取数仍走 SourceRouter，失败时静默保留上一次值，不打断页面。
+ * 同花顺式顶部指数条：深色底、红涨绿跌。
+ *
+ * 两行三列：第一行交易所名称，第二行点位 + 涨跌幅；每列 `weight(1f)` 均分，
+ * 名称与数值都居中，列内单行不换行，整条高度恒定。
  */
 @Composable
 fun IndexBar(router: SourceRouter, modifier: Modifier = Modifier) {
@@ -78,53 +80,68 @@ fun IndexBar(router: SourceRouter, modifier: Modifier = Modifier) {
     }
     val density = LocalDensity.current
     CompositionLocalProvider(LocalDensity provides Density(density.density, INDEX_FONT_SCALE)) {
-        Row(
+        Column(
             modifier = modifier
                 .fillMaxWidth()
                 .background(StockColors.IndexBg)
                 .padding(vertical = INDEX_PAD_V.dp, horizontal = INDEX_PAD_H.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(INDEX_GAP.dp),
         ) {
-            INDEX_CODES.forEachIndexed { index, code ->
-                // 三列等宽 + 列内单行：点位位数再多也不会换行，整条高度恒定
-                IndexCell(INDEX_NAMES.getValue(code), quotes[code], Modifier.weight(1f), index > 0)
+            IndexNameRow()
+            Row(modifier = Modifier.fillMaxWidth()) {
+                INDEX_CODES.forEach { code ->
+                    IndexQuoteCell(quotes[code], Modifier.weight(1f))
+                }
             }
         }
     }
 }
 
-/** 一项指数：名称 + 点位 + 涨跌幅压在同一行，超出时截断点位而不换行。 */
-@Suppress("LongParameterList") // 组合项：指数名 + 报价 + 布局权重 + 是否带前导间距
+/** 第一行：三个交易所名称，等分居中，单行不换行。 */
 @Composable
-private fun IndexCell(name: String, quote: Quote?, modifier: Modifier, divider: Boolean) {
+private fun IndexNameRow() {
+    Row(modifier = Modifier.fillMaxWidth()) {
+        INDEX_CODES.forEach { code ->
+            Text(
+                text = INDEX_NAMES.getValue(code),
+                color = StockColors.IndexSubText,
+                fontSize = INDEX_NAME_FONT.sp,
+                lineHeight = (INDEX_NAME_FONT + 2).sp,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+/** 一列指数：点位 + 涨跌幅同一行居中，超出时截断而不换行。 */
+@Composable
+private fun IndexQuoteCell(quote: Quote?, modifier: Modifier) {
     val change = if (quote == null || quote.prevClose <= 0.0) 0.0 else (quote.last / quote.prevClose - 1.0) * PERCENT
     val color = priceColor(change)
     Row(
-        modifier = modifier.padding(start = if (divider) 4.dp else 0.dp),
+        modifier = modifier,
+        horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = name,
-            color = StockColors.IndexSubText,
-            fontSize = INDEX_NAME_FONT.sp,
-            maxLines = 1,
-            softWrap = false,
-        )
-        Spacer(Modifier.width(CELL_GAP.dp))
         Text(
             text = quote?.let { String.format(Locale.CHINA, "%.2f", it.last) } ?: "--",
             color = color,
             fontSize = INDEX_VALUE_FONT.sp,
+            lineHeight = (INDEX_VALUE_FONT + 2).sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Clip,
-            modifier = Modifier.weight(1f),
         )
+        Spacer(Modifier.width(INDEX_GAP.dp))
         Text(
             text = if (quote == null) "" else String.format(Locale.CHINA, "%+.2f%%", change),
             color = color,
             fontSize = INDEX_PERCENT_FONT.sp,
+            lineHeight = (INDEX_VALUE_FONT + 2).sp,
             maxLines = 1,
             softWrap = false,
         )

@@ -23,13 +23,18 @@ import java.util.Locale
 private const val TITLE_FONT = 15
 private const val BODY_FONT = 12
 private const val SUB_FONT = 11
+private const val SUB_LINE = 14
 private const val LABEL_WEIGHT = 0.4f
 
+/** 百分比换算与「亿元」单位：格式化模板里出现这两个数会被 detekt 当魔法数。 */
+private const val PERCENT = 100.0
+private const val YI = 100_000_000.0
+
 /**
- * 上次运行的轻量明细：只有快照（得分/信号/命中提示），没有评分构成与 K 线。
+ * 上次运行的明细：得分结论 + 关键指标 + 逐条判定，全部来自落盘的 [SymbolSnapshot]。
  *
- * 页面默认就回显上次结果，点进来能确认"这条结论是什么时候、在哪个池、什么依据下得出的"；
- * 想看指标构成就在选股页重新跑一次，走完整的 [StrategyDetailDialog]。
+ * 用户从行情页/选股页点开同一只票看到的是同一份快照；
+ * 想看最新行情下的评分构成与 K 线，就在选股页重新点「运行」走 [StrategyDetailDialog]。
  */
 @Composable
 internal fun SnapshotDetailDialog(snap: SymbolSnapshot, onDismiss: () -> Unit) {
@@ -60,39 +65,82 @@ private fun SnapTitle(snap: SymbolSnapshot) {
     }
 }
 
-/** 正文：时间与归属 → 得分结论 → 报价/持仓 → 信号与命中提示。 */
+/** 正文：时间与归属 → 得分结论 → 报价/持仓 → 关键指标 → 信号与逐条判定。 */
 @Composable
 private fun SnapshotBody(snap: SymbolSnapshot) {
     Line("运行时间", "${snap.timeText} · ${snap.poolName.ifBlank { "—" }}")
     Line("得分", String.format(Locale.CHINA, "%.0f", snap.score) + if (snap.passed) " · 入选" else " · 未入选")
     Line("当时报价", money(snap.last) + "  " + pctText(snap.changePct), priceColor(snap.changePct))
     snap.pnlPct?.let { Line("持仓", "成本 ${money(snap.costPrice ?: 0.0)} · ${pctText(it)}", priceColor(it)) }
+    snap.metrics?.let { metrics ->
+        SectionTitle("关键指标")
+        Line(
+            "均线",
+            String.format(Locale.CHINA, "MA5 %.2f / MA20 %.2f / MA60 %.2f", metrics.ma5, metrics.ma20, metrics.ma60),
+        )
+        Line("量能", String.format(Locale.CHINA, "量比 %.2f · 20日均量 %.0f手", metrics.volRatio, metrics.avgVolume20))
+        Line("动量", String.format(Locale.CHINA, "5日 %+.1f%% · 20日趋势 %.1f", metrics.momentum5, metrics.trend))
+        Line(
+            "位置",
+            String.format(Locale.CHINA, "收盘位置 %.0f%% · 距前高 %.2f%%", metrics.closePos * PERCENT, metrics.drawdownPct),
+        )
+        Line("成交额", String.format(Locale.CHINA, "%.2f 亿", metrics.amount / YI))
+    }
     if (snap.signals.isNotEmpty()) Line("命中信号", snap.signals.joinToString("·"))
     snap.filterNote?.takeIf { it.isNotBlank() }?.let { Line("筛选说明", it) }
     if (snap.hints.isNotEmpty()) HintList(snap.hints)
     Text(
-        text = "这是上次运行保存的摘要；重新点「运行」可看完整评分构成与 K 线",
+        text = "以上为上次运行落盘的明细；点「运行」可刷新到最新行情与 K 线",
         color = StockColors.SubText,
         fontSize = SUB_FONT.sp,
-        modifier = Modifier.padding(top = 8.dp),
+        lineHeight = SUB_LINE.sp,
+        modifier = Modifier.padding(top = 6.dp),
     )
 }
 
 @Composable
-private fun HintList(hints: List<String>) {
+private fun SectionTitle(text: String) {
     Text(
-        text = "命中提示",
+        text = text,
         color = StockColors.SubText,
         fontSize = SUB_FONT.sp,
+        lineHeight = SUB_LINE.sp,
         modifier = Modifier.padding(top = 6.dp),
     )
-    hints.forEach { Text("· $it", color = StockColors.Text, fontSize = SUB_FONT.sp) }
+}
+
+/** 逐条判定：命中的打 ✔，没满足的也列出来（用灰字），页面一屏能看清「差在哪」。 */
+@Composable
+private fun HintList(hints: List<SnapshotHint>) {
+    SectionTitle("按生效策略逐条判定（命中 ${hints.count { it.hit }} / 共 ${hints.size}）")
+    hints.forEach { hint ->
+        val mark = if (hint.hit) "✔" else "✘"
+        val color = if (hint.hit) StockColors.Text else StockColors.SubText
+        Text(
+            text = "$mark ${hint.kind.label}·${hint.text}",
+            color = color,
+            fontSize = SUB_FONT.sp,
+            lineHeight = SUB_LINE.sp,
+        )
+    }
 }
 
 @Composable
 private fun Line(label: String, value: String, color: Color = StockColors.Text) {
     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
-        Text(label, color = StockColors.SubText, fontSize = SUB_FONT.sp, modifier = Modifier.weight(LABEL_WEIGHT))
-        Text(text = value, color = color, fontSize = SUB_FONT.sp, modifier = Modifier.weight(1f))
+        Text(
+            label,
+            color = StockColors.SubText,
+            fontSize = SUB_FONT.sp,
+            lineHeight = SUB_LINE.sp,
+            modifier = Modifier.weight(LABEL_WEIGHT),
+        )
+        Text(
+            text = value,
+            color = color,
+            fontSize = SUB_FONT.sp,
+            lineHeight = SUB_LINE.sp,
+            modifier = Modifier.weight(1f),
+        )
     }
 }

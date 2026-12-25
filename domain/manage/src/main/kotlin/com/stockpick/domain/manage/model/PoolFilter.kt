@@ -36,8 +36,11 @@ data class PoolFilter(
 
 /** 纯函数过滤器：排序、截断与条件判定都在这里，UI 只负责收集条件。 */
 object PoolFilterEngine {
-    /** 单次最多返回多少行，避免一次性渲染几千行拖死列表。 */
-    const val MAX_RESULT = 200
+    /**
+     * 单次最多返回多少行：早期是 200，用户要批量建池（一次进几百只）时不够用，
+     * 提到 1000；列表是 LazyColumn，只渲染可见行，不会因为行数多而卡。
+     */
+    const val MAX_RESULT = 1000
 
     fun apply(
         candidates: List<PoolCandidate>,
