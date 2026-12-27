@@ -50,13 +50,19 @@ class TailScanWorker(
             return Result.success()
         }
         val entry = EntryPointAccessors.fromApplication(context, TailEntryPoint::class.java)
+        val repository = entry.manage()
         val runner = TailRunner(
-            repository = entry.manage(),
+            repository = repository,
             universe = entry.universe(),
             klines = entry.klines(),
             profiles = entry.profiles(),
             intraday = entry.intraday(),
         )
+        // 策略管理里停用了尾盘战法：不扫、不发通知，只排下一轮，等用户重新启用
+        if (!runner.tailEnabled(repository.state.value)) {
+            reschedule(context, config)
+            return Result.success()
+        }
         return when (val outcome = runner.scan(config.poolId, config.rules())) {
             is Outcome.Success -> {
                 store.saveBatch(outcome.data)

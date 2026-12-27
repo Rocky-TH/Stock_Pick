@@ -1144,7 +1144,9 @@
   evidence: tests/system/reports/STR-20261226-01-M26.md 第 4.4 节、docs/preview-m26-strategy.png
 
 - id: STC-STR-054
-  title: 从策略管理「去选股页运行」直达尾盘模式并保留上次结论
+  status: DEPRECATED
+  deprecated_by: STC-STR-056
+  title: 从策略管理「去选股页运行」直达尾盘模式并保留上次结论（M27 改为卡片内查看结果）
   requirement: REQ-20261226-01
   scenario: S-05
   priority: P1
@@ -1156,9 +1158,72 @@
     - 读页面上的「上次扫描」摘要与逐票结论
   expected:
     - 管理中心弹层关闭，落到选股页且「尾盘战法」模式已选中（不需要再手点模式）
-    - 顶部出现「尾盘战法 定时 HH:mm 开」+「参数与定时」，下方是上次扫描的逐票结果（得分 + 淘汰首因）
+    - （M27 起该跳转已删除，本条仅作历史留档；现行口径见 STC-STR-056）
     - 未重跑时展示的是上次结论而不是空列表，重跑后按新结果刷新
   automated: false
   last_run: 2026-12-26
   last_result: 通过
   evidence: tests/system/reports/STR-20261226-01-M26.md 第 4.5 节、docs/preview-m26-tailrun.png
+
+- id: STC-STR-055
+  title: 尾盘停用后定时与手动扫描都不跑并给出引导文案
+  requirement: REQ-20261227-01
+  scenario: S-05
+  priority: P1
+  preconditions:
+    - 策略管理页已滚到「尾盘战法」卡片
+  steps:
+    - 关闭卡片上的「启用」开关
+    - 点「立即扫描」
+    - 等一个定时点观察是否发通知
+    - 重新打开「启用」开关后点「立即扫描」
+  expected:
+    - 关闭后卡片标记由「独立战法」变为「停用后定时与手动扫描都不会跑」，开关变灰
+    - 点「立即扫描」不进运行态，回执提示「尾盘战法已停用：先打开上面的「启用」开关再扫描」
+    - 停用期间定时任务只重排不发通知
+    - 重新启用后「立即扫描」正常跑完并给出「扫描完成：可买 X 只，观察 Y 只」
+  automated: false
+  last_run: 2026-12-27
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261227-01-M27.md 第 4.3 节
+
+- id: STC-STR-056
+  title: 尾盘逐票结论在策略管理卡片内查看（替代 STC-STR-054）
+  requirement: REQ-20261227-01
+  scenario: S-05
+  priority: P0
+  preconditions:
+    - 尾盘至少跑过一次（存在 TailBatch 记录）
+  steps:
+    - 策略管理页滚到「尾盘战法」卡片，点「查看结果 ›」
+    - 读弹窗头部摘要与逐票行
+    - 关闭弹窗，点「参数与定时」检查设置入口仍可用
+  expected:
+    - 弹窗标题「尾盘扫描结果」，头部为「定时 HH:mm 开」+「下次扫描/次日处置」+「上次 … 分析 N 只 · 可买 X / 观察 Y / 淘汰 Z」
+    - 逐票行为「名称 代码 / 得分 / 淘汰或可买」，副行为「涨幅 · 换手 · 量比 · ✗ 首因（需区间）」
+    - 弹窗内不再重复出现「参数与定时」按钮（settings 入口只在卡片上）
+    - 全程不跳转到选股页
+  automated: false
+  last_run: 2026-12-27
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261227-01-M27.md 第 4.4 节、docs/preview-m27-tailresult.png
+
+- id: STC-STR-057
+  title: 选股页去掉策略分类按钮行后上端布局重排
+  requirement: REQ-20261227-01
+  scenario: S-04
+  priority: P0
+  preconditions:
+    - 至少两个股票池
+  steps:
+    - 进入选股页，看顶部区域从上到下的排版
+    - 确认页面内是否还有「策略 综合选股｜尾盘战法」模式行
+    - 读池 chips、工具条与池表的纵向顺序与间距
+  expected:
+    - 顶部只剩「池 chips」→「数量档位 / 仅缓存 / 运行」→「池表」，无任何策略分类按钮
+    - 池表整体上移约 34dp，池头两行与表头不再被挤出可视区
+    - 运行按钮仍可整池运行，「所有股票池」范围与上次结果回显不受影响
+  automated: false
+  last_run: 2026-12-27
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261227-01-M27.md 第 4.5 节、docs/preview-m27-strategy.png

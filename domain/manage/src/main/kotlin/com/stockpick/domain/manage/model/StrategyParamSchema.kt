@@ -47,6 +47,8 @@ object StrategyParamSchema {
         StrategyCategory.SCORE -> SCORE_FIELDS
         StrategyCategory.BUY -> BUY_FIELDS
         StrategyCategory.SELL -> SELL_FIELDS
+        // 尾盘战法的参数是四组（选股/买入/卖出/风控），由尾盘自己的设置弹窗维护，不走这张表
+        StrategyCategory.TAIL -> TAIL_FIELDS
     }
 
     /**
@@ -187,4 +189,7 @@ object StrategyParamSchema {
             "跌破均线" to sellSpec("日", "0 = 不启用", "破线天数", "breakMa"),
         ),
     )
+
+    /** 尾盘战法没有表单参数：四组阈值由尾盘设置弹窗按组编辑，条目本身只留启用与绑定。 */
+    private val TAIL_FIELDS: List<ParamField> = emptyList()
 }

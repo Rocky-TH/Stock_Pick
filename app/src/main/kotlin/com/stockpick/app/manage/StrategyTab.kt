@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stockpick.app.tail.TailManageSection
 import com.stockpick.core.designsystem.StockColors
+import com.stockpick.domain.manage.model.ManageDefaults
 import com.stockpick.domain.manage.model.ManageSnapshot
 import com.stockpick.domain.manage.model.StrategyCategory
 import com.stockpick.domain.manage.model.StrategyItem
@@ -32,15 +33,17 @@ import com.stockpick.domain.manage.model.StrategyParamSchema
  * 策略管理：按五类分组，内置可停用不可删，新建/编辑时每个参数一个输入框。
  *
  * 五类之后单列「尾盘战法」：它是独立战法（自带扫描与次日处置窗口），
- * 不参与五类合并，但配置入口就放在这里，与选股页的尾盘模式共用一份配置。
+ * 不参与五类合并，但作为一条策略条目出现在这里——可启用/停用、可被股票池绑定、
+ * 可立即扫描并查看逐票结论，与选股页共用同一份落盘结果。
  */
 @Suppress("LongMethod") // 同类组合清单：五类分组 + 尾盘分组 + 三个弹窗入口
 @Composable
-fun StrategyTab(ctx: ManagerContext, snapshot: ManageSnapshot, onOpenTail: () -> Unit = {}) {
+fun StrategyTab(ctx: ManagerContext, snapshot: ManageSnapshot) {
     val scope = rememberCoroutineScope()
     var adding by remember { mutableStateOf<StrategyCategory?>(null) }
     var editing by remember { mutableStateOf<StrategyItem?>(null) }
     var deleting by remember { mutableStateOf<StrategyItem?>(null) }
+    val tailItem = snapshot.strategies.firstOrNull { it.category == StrategyCategory.TAIL }
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
@@ -49,9 +52,9 @@ fun StrategyTab(ctx: ManagerContext, snapshot: ManageSnapshot, onOpenTail: () ->
         SectionHeader(
             "策略管理",
             "五类按顺序参与运行：选股 → 条件筛选 → 打分排序（含买入/卖出信号）；改完重跑即生效。" +
-                "尾盘战法单列在最后，自带扫描与次日处置时点。",
+                "尾盘战法单列在最后：可启用/停用、可被股票池绑定，参数与定时在卡片里配。",
         )
-        StrategyCategory.entries.forEach { category ->
+        StrategyCategory.entries.filter { it.inCombined }.forEach { category ->
             val items = snapshot.strategies.filter { it.category == category }
             StrategyCategoryBlock(
                 category = category,
@@ -66,7 +69,14 @@ fun StrategyTab(ctx: ManagerContext, snapshot: ManageSnapshot, onOpenTail: () ->
                 ),
             )
         }
-        TailManageSection(ctx.tail, onOpenTail)
+        TailManageSection(
+            deps = ctx.tail,
+            strategy = tailItem,
+            onToggleStrategy = { enabled ->
+                val id = tailItem?.id ?: ManageDefaults.STRATEGY_TAIL
+                ctx.run(scope) { ctx.repository.setStrategyEnabled(id, enabled) }
+            },
+        )
     }
 
     adding?.let { category ->

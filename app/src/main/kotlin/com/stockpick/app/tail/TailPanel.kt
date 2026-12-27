@@ -56,16 +56,23 @@ data class TailUiDeps(
 )
 
 /**
- * 尾盘战法面板：**嵌在选股页里**，不单独占一个 tab。
+ * 尾盘战法的结果面板：**策略管理 → 尾盘战法卡片里的「查看结果」弹窗**，不占任何底部 tab。
  *
- * 为什么并入策略页：尾盘本来就是一套「选股—买入—次日卖出」的组合打法，和综合选股是并列关系，
- * 单开一个页面反而让「今天该用哪套打法」分成两处入口。这里只保留最需要一眼看到的东西：
- * 上次扫描的摘要、逐票结论与首因；参数与定时收进 [TailSettingsDialog]，不占列表高度。
+ * 配置、定时与扫描都在这张卡片上（见 `TailManageCard`）；本面板只负责把上次扫描的结果读给人看：
+ * 摘要（池/时间/数量/耗时）、逐票结论与首因。参数与定时收进 [TailSettingsDialog]，不占列表高度。
+ *
+ * [showSettingsAction] 为 false 时不显示头部的「参数与定时」——嵌在弹窗里时那个入口由外层卡片提供。
  */
+@Suppress("LongParameterList") // 模型 + 设置入口 + 布局 + 是否显示头部设置按钮，嵌在弹窗里时要用
 @Composable
-internal fun TailPanel(model: TailScreenModel, onSettings: () -> Unit, modifier: Modifier = Modifier) {
+internal fun TailPanel(
+    model: TailScreenModel,
+    onSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+    showSettingsAction: Boolean = true,
+) {
     val context = LocalContext.current
-    // 通知权限随面板申请：尾盘并入策略页后，这是唯一会用到通知的入口
+    // 通知权限随面板申请：尾盘是 App 里唯一会用到通知的入口
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         model.notifyAllowed = it
     }
@@ -77,7 +84,7 @@ internal fun TailPanel(model: TailScreenModel, onSettings: () -> Unit, modifier:
     val state = model.state()
     var detail by remember { mutableStateOf<TailDecision?>(null) }
     LazyColumn(modifier = modifier.background(StockColors.Card)) {
-        item { TailHead(state, onSettings) }
+        item { TailHead(state, onSettings, showSettingsAction) }
         val decisions = state.batch?.decisions.orEmpty()
         items(decisions, key = { it.code }) { decision -> TailRow(decision) { detail = decision } }
         if (decisions.isEmpty()) item { TailEmpty(state.batch) }
@@ -87,7 +94,7 @@ internal fun TailPanel(model: TailScreenModel, onSettings: () -> Unit, modifier:
 
 /** 摘要区：定时状态 + 上次扫描口径 + 一行回执。 */
 @Composable
-private fun TailHead(state: TailUiState, onSettings: () -> Unit) {
+private fun TailHead(state: TailUiState, onSettings: () -> Unit, showSettings: Boolean) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -103,7 +110,7 @@ private fun TailHead(state: TailUiState, onSettings: () -> Unit) {
                 fontSize = FONT_SMALL.sp,
             )
             Spacer(Modifier.weight(1f))
-            TailAction("参数与定时", onSettings)
+            if (showSettings) TailAction("参数与定时", onSettings)
         }
         Text(
             text = scheduleText(state.config),
@@ -127,7 +134,7 @@ private fun TailHead(state: TailUiState, onSettings: () -> Unit) {
 /** 上次扫描一行：池、时间、分析/入选/观察/淘汰、耗时与口径。 */
 private fun batchText(batch: TailBatch?, running: Boolean, progress: Pair<Int, Int>): String {
     if (running) return "正在扫描 ${progress.first}/${progress.second} 只…"
-    if (batch == null) return "还没跑过：点右上角「运行」（选股页顶部）先扫一次"
+    if (batch == null) return "还没跑过：点卡片上的「立即扫描」先扫一次"
     return String.format(
         Locale.CHINA,
         "上次 %s · %s · 分析 %d 只 · 可买 %d / 观察 %d / 淘汰 %d · 用时 %.1f 秒%s",
@@ -249,7 +256,7 @@ private fun TailScheduleSection(state: TailUiState, onAuto: (Boolean) -> Unit) {
     )
     Text(
         text = "定时到点按「策略管理 → 尾盘战法」里选的定时范围扫描并弹通知；" +
-            "在选股页手动点「运行」时按顶部选中的池跑，两者互不改写",
+            "卡片上的「立即扫描」也按同一个范围跑，两者互不改写",
         color = StockColors.SubText,
         fontSize = FONT_SMALL.sp,
         modifier = Modifier.padding(top = 1.dp),

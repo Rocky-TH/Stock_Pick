@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stockpick.app.detail.MarketDetailRepository
@@ -108,7 +109,7 @@ internal fun QuoteRow(data: QuoteRowData, onClick: () -> Unit) {
             .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        QuoteNameCell(data, change)
+        QuoteNameCell(data)
         QuoteCell(money(quote.last), priceColor(change), PRICE_FONT)
         QuoteCell(String.format(Locale.CHINA, "%+.2f", quote.last - quote.prevClose), priceColor(change), ROW_FONT)
         QuoteCell(String.format(Locale.CHINA, "%+.2f%%", change), priceColor(change), ROW_FONT)
@@ -120,17 +121,31 @@ internal fun QuoteRow(data: QuoteRowData, onClick: () -> Unit) {
     )
 }
 
-/** 名称列：第一行名称（持仓加「持」标），第二行结论/持仓，第三行策略关键指标。 */
+/**
+ * 名称列：第一行「名称 + 持仓标记 + 右侧小字得分」，第二行持仓盈亏或代码，第三行策略关键指标。
+ *
+ * M27 起策略结论不再占一整行：`★46分` 贴在名称右侧，一眼能看出有没有入选。
+ * 运行时间与得分构成不在这行铺开（一列只有 ~120dp，挤三行会互相截断），
+ * 点开个股弹窗里的「上次运行 …」一行照样能看到完整来源。
+ */
 @Composable
-private fun RowScope.QuoteNameCell(data: QuoteRowData, change: Double) {
+private fun RowScope.QuoteNameCell(data: QuoteRowData) {
     val cost = data.cost
     // 成本与盈亏一起算：有成本才有盈亏，拆成两个可空值反而要多判一次
     val holding = cost?.let { it to (data.quote.last / it - 1.0) * PERCENT }
     val snap = data.snap
     Column(modifier = Modifier.weight(W_NAME)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(data.name, color = StockColors.Text, fontSize = ROW_FONT.sp, maxLines = 1)
+            Text(
+                text = data.name,
+                color = StockColors.Text,
+                fontSize = ROW_FONT.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
             if (holding != null) HeldTag()
+            snap?.let { ScoreBadge(it) }
         }
         if (holding != null) {
             SubLine(
@@ -139,15 +154,24 @@ private fun RowScope.QuoteNameCell(data: QuoteRowData, change: Double) {
             )
         }
         if (snap != null) {
-            if (holding == null) {
-                SubLine(verdictLine(snap), if (snap.passed) StockColors.Accent else StockColors.SubText)
-            }
             val detail = snap.metricText.ifBlank { snap.signalText }
             if (detail.isNotBlank()) SubLine(detail, StockColors.SubText)
         } else if (holding == null) {
             SubLine(data.quote.code, StockColors.SubText)
         }
     }
+}
+
+/** 名称右侧的结论小字：入选带星号用强调色，未选用次要色；只放得分，不放时间。 */
+@Composable
+private fun ScoreBadge(snap: SymbolSnapshot) {
+    Text(
+        text = (if (snap.passed) "★" else "") + String.format(Locale.CHINA, "%.0f", snap.score) + "分",
+        color = if (snap.passed) StockColors.Accent else StockColors.SubText,
+        fontSize = SUB_FONT.sp,
+        maxLines = 1,
+        modifier = Modifier.padding(start = 3.dp),
+    )
 }
 
 /** 二级字：固定紧凑行高，系统字体放大时行间也不会被默认段距拉开。 */
@@ -211,6 +235,8 @@ internal fun QuoteDetail(deps: QuoteDeps, target: QuoteTarget, onDismiss: () -> 
             costPrice = cost ?: snap?.costPrice,
             pnlPct = cost?.takeIf { it > 0.0 }?.let { (price / it - 1.0) * PERCENT } ?: snap?.pnlPct,
             filterNote = snap?.filterNote,
+            // 列表里省掉了时间戳，弹窗这一行补回来：得分对应哪次运行、哪个池，一眼可查
+            stamp = snap?.let { "上次运行 ${it.timeText} · ${it.poolName.ifBlank { "股票池" }}" },
             hints = snap?.hints.orEmpty().map { it.toHint() },
         ),
         onDismiss = onDismiss,
@@ -221,13 +247,6 @@ internal fun QuoteDetail(deps: QuoteDeps, target: QuoteTarget, onDismiss: () -> 
 /** 快照里的信号只存了标签，回读时按标签还原枚举，认不出的直接忽略。 */
 private fun signalTagOf(label: String): SignalTag? =
     SignalTag.values().firstOrNull { it.label == label }
-
-/** 上次策略的结论行：入选打星 + 运行时间 + 得分 + 是否入选。 */
-private fun verdictLine(snap: SymbolSnapshot): String {
-    val mark = if (snap.passed) "★" else ""
-    val verdict = if (snap.passed) "入选" else "未选"
-    return "$mark${snap.timeText} ${String.format(Locale.CHINA, "%.0f", snap.score)}分 $verdict"
-}
 
 internal fun changeOf(quote: Quote): Double =
     if (quote.prevClose <= 0.0) 0.0 else (quote.last / quote.prevClose - 1.0) * PERCENT

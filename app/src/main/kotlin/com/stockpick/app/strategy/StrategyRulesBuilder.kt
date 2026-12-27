@@ -42,14 +42,18 @@ object StrategyRulesBuilder {
      * 某个股票池实际生效的策略清单。
      *
      * - 池没绑定（[StockPool.strategyIds] 为空）：跟随全局启用状态，行为与 M24 之前一致；
-     * - 池绑定了策略：只取这几条，并**强制视为启用**——绑定本身就是"这个池要跑它"，
-     *   不该因为全局关掉就悄悄变成空规则。绑定策略已删除的自然被过滤掉。
+     * - 池绑定了五类策略：只取这几条，并**强制视为启用**——绑定本身就是"这个池要跑它"，
+     *   不该因为全局关掉就悄悄变成空规则。绑定策略已删除的自然被过滤掉；
+     * - 池只绑了尾盘战法（[StrategyCategory.TAIL]）：五类**仍然跟随全局**。尾盘条目表达的是
+     *   "这个池参与尾盘扫描"，不是"这个池不跑盘中策略"，混进来会让该池的五类规则整体消失。
      */
     fun effective(strategies: List<StrategyItem>, pool: StockPool?): List<StrategyItem> {
-        val ids = pool?.strategyIds.orEmpty()
+        val ids = pool?.strategyIds.orEmpty().toSet()
         if (ids.isEmpty()) return strategies
-        val wanted = ids.toSet()
-        return strategies.filter { it.id in wanted }.map { it.copy(enabled = true) }
+        val combined = strategies.filter { it.id in ids && it.category.inCombined }
+        if (combined.isEmpty()) return strategies
+        val tail = strategies.filter { it.id in ids && it.category == StrategyCategory.TAIL }
+        return (combined + tail).map { it.copy(enabled = true) }
     }
 
     /** 绑定说明：「跟随全局」或「绑定 2 条：放量突破、短线快打」，池卡片与运行摘要共用。 */
@@ -171,18 +175,18 @@ object StrategyRulesBuilder {
     /** 1 亿 = 1e8 元，管理页按"亿"填成交额。 */
     private const val YI = 100_000_000.0
 
-    /** 供失败提示使用：策略一条都没启用时提醒用户先开策略。 */
+    /** 供失败提示使用：策略一条都没启用时提醒用户先开策略。尾盘不参与五类，不算在内。 */
     fun hasAnyEnabled(strategies: List<StrategyItem>): Boolean =
-        strategies.any { it.enabled && it.category != StrategyCategory.SCORE }
+        strategies.any { it.enabled && it.category != StrategyCategory.SCORE && it.category.inCombined }
 
     /**
      * 转成「逐条策略」清单，交给 HintEvaluator 并行提示。
      *
      * 与 [from] 的区别：这里保留每一条启用策略，而不是每类只挑第一条；
-     * 停用策略不进清单，页面上只提示真正生效的策略。
+     * 停用策略不进清单，页面上只提示真正生效的策略。尾盘战法有自己的判定清单，不在这里重复。
      */
     fun hintSpecs(strategies: List<StrategyItem>): List<RuleSpec> =
-        strategies.filter { it.enabled }.map { item ->
+        strategies.filter { it.enabled && it.category.inCombined }.map { item ->
             RuleSpec(
                 id = item.id,
                 name = item.name,
@@ -192,6 +196,8 @@ object StrategyRulesBuilder {
                     StrategyCategory.SCORE -> HintKind.SCORE
                     StrategyCategory.BUY -> HintKind.BUY
                     StrategyCategory.SELL -> HintKind.SELL
+                    // 尾盘已在上面按 inCombined 过滤掉，这里不会到达
+                    StrategyCategory.TAIL -> HintKind.PICK
                 },
                 params = item.params,
             )

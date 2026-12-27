@@ -16,7 +16,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -37,7 +36,6 @@ import com.stockpick.app.strategy.RunHistoryStore
 import com.stockpick.app.strategy.RunRecord
 import com.stockpick.app.strategy.SymbolResultStore
 import com.stockpick.app.strategy.SymbolSnapshot
-import com.stockpick.app.strategy.StrategyMode
 import com.stockpick.app.strategy.StrategyRunner
 import com.stockpick.app.strategy.StrategyScreen
 import com.stockpick.app.strategy.StrategyUiState
@@ -46,7 +44,6 @@ import com.stockpick.app.sync.SyncScheduler
 import com.stockpick.app.tail.TailNotifier
 import com.stockpick.app.tail.TailRunner
 import com.stockpick.app.tail.TailScheduler
-import com.stockpick.app.tail.TailScreenModel
 import com.stockpick.app.tail.TailStore
 import com.stockpick.app.tail.TailUiDeps
 import com.stockpick.app.update.AutoUpdateChecker
@@ -82,7 +79,7 @@ private const val OUTER_DIVIDER = 0.5
 /** 底部第 4 个页签「我的」：回到这一页时重读最近一次运行记录。 */
 private const val PROFILE_PAGE = 3
 
-/** 底部第 2 个页签「选股」：尾盘战法已并入这里，通知点开落在此页的尾盘模式。 */
+/** 底部第 2 个页签「选股」：只跑盘中五类；尾盘战法在管理中心的策略页里。 */
 private const val STRATEGY_PAGE = 1
 
 /** 底部第 3 个页签「持仓」。 */
@@ -129,7 +126,7 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var tailScheduler: TailScheduler
 
-    /** 通知点开尾盘页的标记：onCreate 与 onNewIntent 都会置位，Compose 里消费后清零。 */
+    /** 通知点开尾盘结果的标记：onCreate 与 onNewIntent 都会置位，Compose 里消费后清零。 */
     private val openTail = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -153,9 +150,9 @@ class MainActivity : ComponentActivity() {
     @Suppress("LongMethod")
     @Composable
     private fun AppRoot(debug: Boolean) {
-        // 池列表要先拿到：管理页的尾盘卡片与选股页的尾盘范围都跟着它变
+        // 池列表要先拿到：管理页的尾盘卡片与选股页的池 chip 都跟着它变
         val manageState by manageRepository.state.collectAsState()
-        // 尾盘战法：运行器 + 落盘 + 排程；配置改在「策略管理」，运行仍在选股页
+        // 尾盘战法：运行器 + 落盘 + 排程；配置、扫描与结果都在「管理中心 → 策略」的尾盘战法卡片里
         val tailRunner = remember {
             TailRunner(manageRepository, stockUniverse, klineSource, stockProfiles, intradaySource)
         }
@@ -212,19 +209,15 @@ class MainActivity : ComponentActivity() {
         }
         var lastRun by remember { mutableStateOf<RunRecord?>(null) }
         val deps = remember { QuoteDeps(sourceRouter, stockUniverse, klineSource, details) }
-        // 尾盘战法不再是独立页面：状态挂在选股页，运行/落盘/排程仍由这里构造
-        val appScope = rememberCoroutineScope()
-        val tailModel = remember(tailUi) { TailScreenModel(tailUi, appScope, applicationContext) }
         // 选股页状态提到这里：切到行情页/持仓页再切回来，本次运行的逐票结论仍在，不用重跑
-        val strategyUi = remember(runner, history, sourceRouter, symbolStore, tailModel) {
-            StrategyUiState(runner, history, sourceRouter, System::currentTimeMillis, symbolStore, tailModel)
+        val strategyUi = remember(runner, history, sourceRouter, symbolStore) {
+            StrategyUiState(runner, history, sourceRouter, System::currentTimeMillis, symbolStore)
         }
         LaunchedEffect(strategyUi) { strategyUi.load() }
-        // 通知点开：尾盘已入策略页，这里统一切到选股页的尾盘战法模式
+        // 通知点开：尾盘是策略管理里的一条独立策略，直接落到管理中心的策略页
         LaunchedEffect(openTail.value) {
             if (openTail.value) {
-                page = STRATEGY_PAGE
-                strategyUi.selectMode(StrategyMode.TAIL)
+                managerTab = ManageTab.STRATEGY
                 openTail.value = false
             }
         }
@@ -246,12 +239,6 @@ class MainActivity : ComponentActivity() {
                             ctx = ctx,
                             initialTab = managerTab ?: ManageTab.SOURCE,
                             onBack = { managerTab = null },
-                            // 管理页里配完尾盘，直接落到选股页的尾盘模式跑一次
-                            onOpenTail = {
-                                managerTab = null
-                                page = STRATEGY_PAGE
-                                strategyUi.selectMode(StrategyMode.TAIL)
-                            },
                         ),
                         modifier = Modifier.fillMaxSize(),
                     )

@@ -19,7 +19,8 @@ import java.util.Locale
 /**
  * 尾盘战法的消息提示：扫描完成与次日处置各一条通知。
  *
- * 通知点开直接进「尾盘」页（`MainActivity` 读 `open_tail` 附加参数切换底部页签）。
+ * 通知点开落到管理中心策略页的尾盘战法卡片（`MainActivity` 读 `open_tail` 附加参数切页签），
+ * 用户那边点「查看结果」就能看到逐票结论，不再需要先回选股页。
  * 通道用 IMPORTANCE_HIGH，锁屏也能看到；Android 13 起第一次需要用户授予通知权限，
  * 没授予时 [NotificationManagerCompat.areNotificationsEnabled] 为 false，这里安静跳过，
  * 页面上的「上次扫描」仍然是最新的——结果不会因为通知被关掉而丢。
@@ -84,7 +85,7 @@ object TailNotifier {
 
     /** 扫描失败也要说一声：否则用户以为定时任务没生效。 */
     fun notifyError(context: Context, title: String, text: String) {
-        post(context, NOTIFY_SCAN, title, text, text + "\n可在「尾盘」页点「立即扫描」重试")
+        post(context, NOTIFY_SCAN, title, text, text + "\n可在「管理中心 → 策略 → 尾盘战法」点「立即扫描」重试")
     }
 
     @Suppress("LongParameterList") // 通知 id / 标题 / 摘要 / 展开正文，四个字段就是一条通知的最小集合

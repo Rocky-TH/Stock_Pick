@@ -24,6 +24,15 @@ object ManageDefaults {
     const val STRATEGY_SELL_SCALP = "stg-sell-scalp"
 
     /**
+     * M27 新增：尾盘战法的策略条目 id。
+     *
+     * 它不是一条「盘中策略」，只用来表达两件事：尾盘战法是否启用（[StrategyItem.enabled]），
+     * 以及哪些股票池绑定了它（写进 [StockPool.strategyIds]）。参数与定时仍存在 tail-config.json，
+     * 因此这条目的 params 永远为空，`StrategyParamSchema` 也不给它出输入框。
+     */
+    const val STRATEGY_TAIL = "stg-tail"
+
+    /**
      * 放量突破的出厂参数（M13 归因后重标）：
      * 60 日新高、量能 3~6 倍、涨幅 3~7%、收盘在上 50%、收盘距 20 日线 6~15%、连涨不超过 4 天。
      *
@@ -168,6 +177,14 @@ object ManageDefaults {
             name = "1~4日短线",
             params = SCALP_SELL_PARAMS,
             enabled = false,
+            builtIn = true,
+        ),
+        // 尾盘战法作为「独立战法」条目：不参与五类合并，参数存在 tail-config.json，
+        // 这里只承担两件事——总启用开关，以及被股票池 strategyIds 绑定的身份。
+        StrategyItem(
+            id = STRATEGY_TAIL,
+            category = StrategyCategory.TAIL,
+            name = "尾盘战法",
             builtIn = true,
         ),
     )

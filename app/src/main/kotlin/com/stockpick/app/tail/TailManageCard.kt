@@ -1,9 +1,12 @@
+@file:Suppress("TooManyFunctions") // 尾盘卡片按「头部/摘要/范围/动作/弹窗/文案」拆成小组件，拆文件只会让状态传递更绕
+
 package com.stockpick.app.tail
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -11,9 +14,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -27,83 +32,167 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stockpick.app.ui.CompactChip
 import com.stockpick.core.designsystem.StockColors
+import com.stockpick.domain.manage.model.ManageDefaults
+import com.stockpick.domain.manage.model.PoolKind
 import com.stockpick.domain.manage.model.StockPool
+import com.stockpick.domain.manage.model.StrategyItem
 import com.stockpick.domain.strategy.tail.TailBatch
 import com.stockpick.domain.strategy.tail.TailSchedule
 import java.util.Locale
 
 /**
- * 「策略管理」页里的尾盘战法分组：开关、定时、范围、四组参数、上次扫描结论都在这里配。
+ * 「策略管理」页里的尾盘战法条目：启用开关、定时、范围、绑定池、上次结论、立即扫描都在这一张卡上。
  *
- * 为什么尾盘要单独成组而不是塞进五类：五类的合并口径是「每类取第一条启用项」，
- * 尾盘是另一套时间窗（14:30 扫描、14:35 买入、次日 9:30 处置），参数塞进任何一类都会
- * 把盘中口径污染掉。所以它在策略管理里以「独立战法」出现，卡片只做配置，
- * 运行仍回选股页的尾盘模式（同一份配置，两处改完立即一致）。
+ * 它是一条**独立战法**而不是第六类盘中策略：自带扫描时点（14:35 起分批买入）与次日处置窗口
+ * （9:30~10:00），参数存在 tail-config.json，`stg-tail` 这条目只承担「启用/停用」与「被股票池绑定」。
+ * 运行也不再跳到选股页——扫描、进度、逐票结论都在这张卡里完成，选股页只服务盘中五类。
  */
+@Suppress("LongMethod") // 一张卡片就是「头部两开关 → 三行摘要 → 范围 chip → 动作 → 回执」的整段
 @Composable
-fun TailManageSection(deps: TailUiDeps?, onOpenTail: () -> Unit) {
+fun TailManageSection(
+    deps: TailUiDeps?,
+    strategy: StrategyItem?,
+    onToggleStrategy: (Boolean) -> Unit,
+) {
     if (deps == null) return
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val model = remember(deps) { TailScreenModel(deps, scope, context) }
     var settings by remember { mutableStateOf(false) }
+    var results by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(model) { model.load() }
     val state = model.state()
+    val enabled = strategy?.enabled != false
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = StockColors.Card),
     ) {
         Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
-            TailManageHead(state.config.autoScan, model::setAuto)
-            TailManageLines(state.config, state.batch, deps.pools)
+            TailManageHead(enabled, onToggleStrategy, state.config.autoScan, model::setAuto)
+            TailManageLines(state.config, state.batch, deps.pools, enabled)
             TailScopeChips(state.config, deps.pools, model::setScope)
             TailManageActions(
                 running = state.running,
                 onSettings = { settings = true },
-                onOpenTail = onOpenTail,
+                onScan = {
+                    if (!enabled) {
+                        note = "尾盘战法已停用：先打开上面的「启用」开关再扫描"
+                    } else {
+                        note = null
+                        model.scan(offline = false)
+                    }
+                },
+                onResults = { results = true; note = null },
             )
-            state.message?.let {
-                Text(it, color = StockColors.Accent, fontSize = FONT_SMALL.sp)
-            }
-            Text(
-                text = "尾盘不参与上面五类合并：它自带扫描时点与次日处置窗口，改完参数在选股页「尾盘战法」里重跑即可",
-                color = StockColors.SubText,
-                fontSize = FONT_SMALL.sp,
-                modifier = Modifier.padding(top = 2.dp),
-            )
+            TailCardFooter(note ?: state.message)
         }
     }
     if (settings) TailSettingsDialog(model) { settings = false }
+    if (results) TailResultDialog(model) { results = false }
 }
 
-/** 首行：标题 + 「独立战法」标记 + 定时开关。 */
+/** 卡片底部：一行回执（停用/保存/扫描结果）+ 一句口径说明，说明尾盘与五类的关系。 */
 @Composable
-private fun TailManageHead(autoScan: Boolean, onAuto: (Boolean) -> Unit) {
+private fun TailCardFooter(note: String?) {
+    note?.let { Text(it, color = StockColors.Accent, fontSize = FONT_SMALL.sp) }
+    Text(
+        text = "独立战法：不计入五类合并口径，只有绑了它的池才进定时范围",
+        color = StockColors.SubText,
+        fontSize = FONT_SMALL.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(top = 2.dp),
+    )
+}
+
+/** 首行：名称 + 「独立战法」标记 + 启用开关；次行定时开关。两个开关分开，避免混成"开了就是开"。 */
+@Suppress("LongParameterList") // 两个开关各自的当前值与回调，四个参数是最小集合
+@Composable
+private fun TailManageHead(
+    enabled: Boolean,
+    onEnabled: (Boolean) -> Unit,
+    autoScan: Boolean,
+    onAuto: (Boolean) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        TailHeadRow(checked = enabled, onChange = onEnabled) {
+            Text("尾盘战法", color = StockColors.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.width(6.dp))
+            // 停用时的提示语比「独立战法」长得多，给它权重并按单行省略，开关才不会被挤出卡片
+            Text(
+                text = tailTag(enabled),
+                color = if (enabled) StockColors.SubText else StockColors.Accent,
+                fontSize = FONT_SMALL.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = if (enabled) "启用" else "已停用",
+                color = if (enabled) StockColors.Accent else StockColors.SubText,
+                fontSize = FONT_SMALL.sp,
+                modifier = Modifier.padding(start = 4.dp),
+            )
+        }
+        TailHeadRow(checked = autoScan, onChange = onAuto, muted = true) {
+            Text(
+                text = if (autoScan) "定时开" else "定时关",
+                color = if (autoScan) StockColors.Accent else StockColors.SubText,
+                fontSize = FONT_SMALL.sp,
+            )
+            // 提示语吃剩余宽度（不在末尾截断就会把开关挤出卡片右边界），开关永远贴右
+            Text(
+                text = "到点自动扫描并通知",
+                color = StockColors.SubText,
+                fontSize = FONT_SMALL.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+/** 一行「文案 + 右侧开关」，两个开关共用同一种尺寸与间距，避免一个贴边一个被裁。 */
+@Suppress("LongParameterList") // 选中值 / 回调 / 是否淡色 / 行内容，四段就是这一行的全部输入
+@Composable
+private fun TailHeadRow(
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+    muted: Boolean = false,
+    content: @Composable RowScope.() -> Unit,
+) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("尾盘战法", color = StockColors.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.width(6.dp))
-        Text("独立战法", color = StockColors.SubText, fontSize = FONT_SMALL.sp)
-        Spacer(Modifier.weight(1f))
-        Text(
-            text = if (autoScan) "定时开" else "定时关",
-            color = if (autoScan) StockColors.Accent else StockColors.SubText,
-            fontSize = FONT_SMALL.sp,
-        )
+        Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, content = content)
         Switch(
-            checked = autoScan,
-            onCheckedChange = onAuto,
+            checked = checked,
+            onCheckedChange = onChange,
+            // 第二行（定时）用淡一档的轨道色，两个开关竖排时才不会看成一整条红胶囊
+            colors = if (muted) {
+                SwitchDefaults.colors(checkedTrackColor = StockColors.Accent.copy(alpha = 0.45f))
+            } else {
+                SwitchDefaults.colors()
+            },
             modifier = Modifier.padding(start = 4.dp).heightIn(max = 32.dp),
         )
     }
 }
 
-/** 中间三行：扫描/处置时点与范围、上次扫描结论、最近一次回执。 */
+/** 停用时把「独立战法」换成醒目的一句，页面上不用再解释为什么没扫。 */
+private fun tailTag(enabled: Boolean): String = if (enabled) "独立战法" else "停用后定时与手动扫描都不会跑"
+
+/** 中间三行：时点与范围、绑定池、上次扫描结论。 */
+@Suppress("LongParameterList") // 配置、上次批次、池清单、启用状态：四行文案各读一份，拆开要重复传参
 @Composable
-private fun TailManageLines(config: TailConfig, batch: TailBatch?, pools: List<StockPool>) {
+private fun TailManageLines(config: TailConfig, batch: TailBatch?, pools: List<StockPool>, enabled: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(1.dp), modifier = Modifier.padding(top = 1.dp)) {
         Text(
             text = tailTimeline(config, pools),
@@ -111,14 +200,19 @@ private fun TailManageLines(config: TailConfig, batch: TailBatch?, pools: List<S
             fontSize = FONT_SMALL.sp,
         )
         Text(
+            text = tailBindingLine(pools),
+            color = if (tailBoundPools(pools).isEmpty()) StockColors.SubText else StockColors.Text,
+            fontSize = FONT_SMALL.sp,
+        )
+        Text(
             text = tailBatchLine(batch),
-            color = if (batch != null) StockColors.Text else StockColors.SubText,
+            color = if (batch != null && enabled) StockColors.Text else StockColors.SubText,
             fontSize = FONT_SMALL.sp,
         )
     }
 }
 
-/** 定时扫描范围：所有股票池或某个自建池；改完立即重排定时，与选股页手动运行互不影响。 */
+/** 定时扫描范围：所有股票池（按绑定过滤）或某个自建池；改完立即重排定时。 */
 @Composable
 private fun TailScopeChips(config: TailConfig, pools: List<StockPool>, onScope: (String) -> Unit) {
     LazyRow(
@@ -144,12 +238,19 @@ private fun TailScopeChips(config: TailConfig, pools: List<StockPool>, onScope: 
     }
 }
 
-/** 底部动作行：改参数/定时，或直接跳到选股页的尾盘模式跑一次。 */
+/** 底部动作行：参数与定时、立即扫描、查看上次逐票结论。 */
+@Suppress("LongParameterList") // 运行状态 + 三个动作入口，都是这一行直接要用的
 @Composable
-private fun TailManageActions(running: Boolean, onSettings: () -> Unit, onOpenTail: () -> Unit) {
+private fun TailManageActions(
+    running: Boolean,
+    onSettings: () -> Unit,
+    onScan: () -> Unit,
+    onResults: () -> Unit,
+) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         TailManageAction("参数与定时", onSettings)
-        TailManageAction(if (running) "选股页扫描中" else "去选股页运行 ›", onOpenTail)
+        TailManageAction(if (running) "扫描中…" else "立即扫描", onScan)
+        TailManageAction("查看结果 ›", onResults)
     }
 }
 
@@ -162,6 +263,26 @@ private fun TailManageAction(text: String, onClick: () -> Unit) {
     ) {
         Text(text, color = StockColors.Accent, fontSize = FONT_BODY.sp, maxLines = 1)
     }
+}
+
+/** 上次扫描的逐票结论：复用选股页那块面板，同一个模型、同一份落盘批次。 */
+@Composable
+private fun TailResultDialog(model: TailScreenModel, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("尾盘扫描结果", fontSize = 14.sp) },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth().heightIn(max = RESULT_MAX)) {
+                TailPanel(
+                    model = model,
+                    onSettings = {},
+                    modifier = Modifier.fillMaxWidth(),
+                    showSettingsAction = false,
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭", fontSize = FONT_BODY.sp) } },
+    )
 }
 
 /**
@@ -181,9 +302,20 @@ internal fun tailTimeline(config: TailConfig, pools: List<StockPool>): String {
     return "扫描 $scan · 处置 $exit · 范围 ${scopeName(config, pools)} · 扫描点 ${config.scanTime}"
 }
 
+/** 绑定了尾盘战法的自建池：只有这些池（加上跟随全局的池）才进「所有股票池」的定时扫描范围。 */
+internal fun tailBoundPools(pools: List<StockPool>): List<StockPool> =
+    pools.filter { it.kind == PoolKind.CUSTOM && ManageDefaults.STRATEGY_TAIL in it.strategyIds }
+
+/** 绑定说明一行：绑定池名直接列出来，没绑定就说清"定时按全部自选池扫描"。 */
+internal fun tailBindingLine(pools: List<StockPool>): String {
+    val bound = tailBoundPools(pools)
+    if (bound.isEmpty()) return "未绑定：所有自选池都参与定时扫描"
+    return "绑定 ${bound.size} 个池：${bound.joinToString("、") { it.name }}"
+}
+
 /** 上次扫描一行：没跑过就直说，跑过给时间、池、数量与耗时。 */
 internal fun tailBatchLine(batch: TailBatch?): String {
-    if (batch == null) return "还没扫过：到选股页「尾盘战法」点「运行」，或等定时到点自动扫"
+    if (batch == null) return "还没扫过：点上面的「立即扫描」，或等定时到点自动扫"
     return String.format(
         Locale.CHINA,
         "上次 %s · %s · 分析 %d 只 · 可买 %d / 观察 %d · 用时 %.1f 秒",
@@ -196,5 +328,7 @@ internal fun tailBatchLine(batch: TailBatch?): String {
     )
 }
 
+/** 尾盘结果弹窗的高度上限：弹窗本身有内边距，留够一屏又不满屏。 */
+private val RESULT_MAX = 460.dp
 /** 毫秒 → 秒：摘要里的「用时 x.x 秒」。 */
 private const val MS_PER_SECOND = 1000.0

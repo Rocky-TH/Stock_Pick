@@ -54,7 +54,7 @@ internal fun PoolStrategyDialog(
             Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                 Text(
                     text = "不勾 = 跟随全局（按管理页各类的启用状态跑）。勾选后这个池只按勾中的策略评分与出信号，" +
-                        "同类其他策略在这个池不参与。",
+                        "同类其他策略在这个池不参与。勾「尾盘战法」只表示这个池参与尾盘扫描，不改变五类归属。",
                     color = StockColors.SubText,
                     fontSize = NOTE_FONT.sp,
                     lineHeight = 15.sp,

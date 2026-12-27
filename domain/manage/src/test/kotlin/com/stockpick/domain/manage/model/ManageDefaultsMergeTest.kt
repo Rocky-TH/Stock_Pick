@@ -14,9 +14,10 @@ class ManageDefaultsMergeTest {
     )
 
     @Test
-    fun `merge 补齐十个内置策略且不预置股票池`() {
+    fun `merge 补齐十一个内置策略且不预置股票池`() {
         val merged = ManageDefaults.merge(emptySnapshot())
-        assertEquals(10, merged.strategies.size)
+        // M27：五类示例 10 条 + 尾盘战法 1 条（独立战法条目）
+        assertEquals(11, merged.strategies.size)
         assertTrue(merged.pools.isEmpty())
         // 条件筛选出厂默认关闭：不能一装好就悄悄把票筛没
         assertTrue(merged.strategies.none { it.category == StrategyCategory.FILTER && it.enabled })
@@ -147,5 +148,27 @@ class ManageDefaultsMergeTest {
         assertEquals(false, scalp.enabled)
         assertEquals("4", scalp.params["持仓天数"])
         assertTrue(merged.strategies.any { it.category == StrategyCategory.SELL && it.enabled })
+    }
+
+    /** M27：老档（只有五类）加载后必须补出尾盘战法条目，否则策略管理里看不到这张卡、池也绑不上。 */
+    @Test
+    fun `merge 给只有五类的老档补出尾盘战法条目`() {
+        val legacy = ManageDefaults.strategies().filter { it.category.inCombined }
+        val merged = ManageDefaults.merge(emptySnapshot().copy(strategies = legacy))
+        val tail = merged.strategies.first { it.category == StrategyCategory.TAIL }
+        assertEquals(ManageDefaults.STRATEGY_TAIL, tail.id)
+        assertTrue(tail.enabled)
+        assertTrue(tail.builtIn)
+        // 参数存在 tail-config.json，条目本身不该带参数，否则表单会凭空多出一组输入框
+        assertTrue(tail.params.isEmpty())
+    }
+
+    /** M27：尾盘不参与盘中五类，参数表也不给它出输入框。 */
+    @Test
+    fun `尾盘战法不进五类参数表`() {
+        assertTrue(StrategyParamSchema.fields(StrategyCategory.TAIL).isEmpty())
+        assertTrue(StrategyParamSchema.defaults(StrategyCategory.TAIL).isEmpty())
+        assertEquals(false, StrategyCategory.TAIL.inCombined)
+        assertTrue(StrategyCategory.entries.filter { it.inCombined }.size == 5)
     }
 }

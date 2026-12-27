@@ -52,19 +52,18 @@ internal const val TOOL_GAP = 8
 internal const val TOOL_PAD_V = 7
 
 /**
- * 顶部工具条：第一行选股票池，第二行选打法（综合选股 / 尾盘战法），
- * 第三行按打法切换控件：综合给「数量档位 + 仅缓存 + 运行」，尾盘给「定时状态 + 仅缓存 + 参数 + 运行」。
+ * 顶部工具条：第一行选股票池，第二行选数量档位 + 仅缓存 + 运行。
  *
- * 三行之间统一留 [TOOL_GAP]，控件高度按 28dp（chip）/ 34dp（按钮）排版，
- * 不再出现"一片矮 chip 挨着一个高按钮"的参差感。
+ * 这里只服务盘中五类（选股 → 筛选 → 打分 → 买入/卖出）。尾盘战法不在本页：
+ * 它是「策略管理 → 尾盘战法」里的一条独立策略，扫描与结果都在那边完成，
+ * 所以本页不再有「策略 综合选股|尾盘战法」这行分类按钮。
  */
-@Suppress("LongParameterList") // 状态 + 三个回调（运行/换池/尾盘参数），都是工具条直接要用的
+@Suppress("LongParameterList") // 状态 + 两个回调（运行/换池），都是工具条直接要用的
 @Composable
 internal fun StrategyToolbar(
     state: StrategyUiState,
     onRun: () -> Unit,
     onSelectPool: (String) -> Unit,
-    onTailSettings: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -73,91 +72,28 @@ internal fun StrategyToolbar(
             .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 6.dp),
     ) {
         PoolChips(state, onSelectPool)
-        ModeChips(state)
-        if (state.mode == StrategyMode.TAIL) {
-            TailControls(state, onRun, onTailSettings)
-        } else {
-            RunControls(state, onRun)
-        }
+        RunControls(state, onRun)
         ProgressArea(state)
     }
     HorizontalDivider(color = StockColors.Divider, thickness = THIN_DIVIDER.dp)
 }
 
-/** 打法切换：两个胶囊，选中哪个就决定下面列表与「运行」的含义。 */
-@Composable
-private fun ModeChips(state: StrategyUiState) {
-    LazyRow(
-        modifier = Modifier.padding(top = TOOL_GAP.dp),
-        horizontalArrangement = Arrangement.spacedBy(COMPACT_GAP.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        item { Text("策略", color = StockColors.SubText, fontSize = NOTE_FONT.sp) }
-        items(StrategyMode.entries.toList()) { mode ->
-            CompactChip(text = mode.label, selected = state.mode == mode, onClick = { state.selectMode(mode) })
-        }
-    }
-}
-
-/** 尾盘模式的控制行：定时状态 + 仅缓存 + 参数入口 + 运行；数量档位对尾盘无意义，不显示。 */
-@Composable
-private fun TailControls(state: StrategyUiState, onRun: () -> Unit, onTailSettings: () -> Unit) {
-    val tail = state.tail
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = TOOL_GAP.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = when {
-                tail == null -> "尾盘不可用"
-                tail.config.autoScan -> "定时 ${tail.config.scanTime}"
-                else -> "定时关"
-            },
-            color = if (tail?.config?.autoScan == true) StockColors.Accent else StockColors.SubText,
-            fontSize = NOTE_FONT.sp,
-        )
-        Spacer(Modifier.weight(1f))
-        if (tail != null) {
-            CompactChip(text = "仅缓存", selected = state.offline, onClick = state::toggleOffline)
-            Spacer(Modifier.padding(horizontal = 4.dp))
-            CompactChip(text = "参数", selected = false, onClick = onTailSettings)
-        }
-        Button(
-            onClick = onRun,
-            enabled = !state.tailRunning && state.selectedPoolId != null,
-            shape = RoundedCornerShape(BUTTON_RADIUS.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = StockColors.Accent),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = TOOL_PAD_V.dp),
-            modifier = Modifier.padding(start = 6.dp),
-        ) {
-            Text(if (state.tailRunning) "扫描中" else "运行", fontSize = CHIP_FONT.sp)
-        }
-    }
-}
-
-/** 进度：综合选股看运行进度，尾盘看扫描进度，两者都显示在工具条里，滚动列表时也看得见。 */
+/** 进度：批量分析的进度条显示在工具条里，滚动列表时也看得见。 */
 @Composable
 private fun ProgressArea(state: StrategyUiState) {
-    val running = state.running || state.tailRunning
-    if (!running) return
+    if (!state.running) return
     LinearProgressIndicator(
-        progress = { if (state.running) state.ratio else state.tailRatio },
+        progress = { state.ratio },
         modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
         color = StockColors.Accent,
         trackColor = StockColors.Divider,
     )
     Text(
-        text = if (state.running) progressText(state) else tailProgressText(state),
+        text = progressText(state),
         color = StockColors.SubText,
         fontSize = NOTE_FONT.sp,
         modifier = Modifier.padding(top = 1.dp),
     )
-}
-
-private fun tailProgressText(state: StrategyUiState): String {
-    val progress = state.tail?.progress ?: (0 to 0)
-    val percent = if (progress.second > 0) progress.first * PERCENT / progress.second else 0
-    return "正在扫描 ${progress.first}/${progress.second} 只（$percent%）…"
 }
 
 /** 运行中的进度文案：放在工具条里，滚动列表时也一直看得见。 */
@@ -356,7 +292,8 @@ private fun GroupLines(groups: List<RunGroup>) {
 }
 
 @Composable
-private fun NoteLine(text: String, color: Color, maxLines: Int = 2) {    Text(
+private fun NoteLine(text: String, color: Color, maxLines: Int = 2) {
+    Text(
         text = text,
         color = color,
         fontSize = NOTE_FONT.sp,

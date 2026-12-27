@@ -329,3 +329,26 @@
   last_run: 2026-12-26
   last_result: 通过
   evidence: tests/system/reports/STR-20261226-01-M26.md 第 4.3 节、docs/preview-m26-market.png
+
+- id: STC-MKT-018
+  title: 行情页策略运行结果改为股票名称右侧小字显示
+  requirement: REQ-20261227-01
+  scenario: S-02
+  priority: P0
+  preconditions:
+    - 股票池已有上次策略运行结果（存在逐票得分与入选标记）
+    - 池内含四字名称的票（如农业银行）与持仓票（贵州茅台）
+  steps:
+    - 进入行情页，选中「所有股票池」
+    - 观察每行名称区域的排版：名称、持仓标、得分的位置与字号
+    - 选中含持仓票的行，读名称 + 「持」+ 得分的显示完整性
+    - 点开任意一只股票弹窗，读弹窗里的运行时间口径
+  expected:
+    - 每行只有两行文字：第一行「名称 +（可选）持 + 得分」，第二行「量比/距高」；原「★46分 入选」结论行不再单独占行
+    - 得分字号 11sp，紧贴名称右侧；入选带星级并用强调色，未入选只用灰色数字
+    - 「贵州茅台 + 持 + 34分」单行完整，不出现省略号或换行
+    - 股票弹窗内显示「上次运行 MM-dd HH:mm · 池名」
+  automated: false
+  last_run: 2026-12-27
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261227-01-M27.md 第 4.1 节、docs/preview-m27-market.png
