@@ -355,7 +355,7 @@
   evidence: tests/system/reports/STR-20261227-01-M27.md 第 4.1 节、docs/preview-m27-market.png
 
 - id: STC-MKT-019
-  title: 行情页 chips 带只数、池头标题按范围区分、得分与现价分列不粘连
+  title: 行情页 chips 带只数、池头标题按范围区分
   requirement: REQ-20261227-03
   scenario: S-02
   priority: P1
@@ -365,13 +365,36 @@
     - 进入行情页，读范围 chips 的文案
     - 保持选中「所有股票池」，读池头第一行
     - 点「MyPool 10」，读池头第一行与第二行
-    - 观察行内名称右侧得分小字与现价之间的间距
   expected:
     - chips 为「所有股票池 2」「MyPool 10」「TechPool 1」；内置范围池（全 A/深市）只显示名字
     - 选「所有股票池」时第一行为「所有股票池（2 个池）」；选单池时只写池名
-    - 得分小字与现价之间约 6dp 间隔，不出现「46分7.69」这类粘连
     - 数字列之间不互相侵入（1531.49、+2.12% 均完整）
   automated: false
   last_run: 2026-12-27
   last_result: 通过
-  evidence: tests/system/reports/STR-20261227-03-M29.md 第 4.1/4.3/4.4 节、docs/preview-m29-market.png、docs/preview-m29-market-pool.png
+  evidence: tests/system/reports/STR-20261227-03-M29.md 第 4.1/4.3 节、docs/preview-m29-market.png
+
+- id: STC-MKT-020
+  title: 行情页六列版式——得分独立成列落最右、文字信息进第二列、逐行左边缘对齐、字号不变
+  requirement: REQ-20261227-04
+  scenario: S-02
+  priority: P0
+  preconditions:
+    - 2 个自建池（10 只 / 1 只），已存在逐票上次策略快照；其中贵州茅台有持仓成本
+  steps:
+    - 进入行情页，读表头六列文案与各列 x 起点
+    - 读普通行（农业银行）的名称、信息列两行、现价、涨跌、涨跌幅、得分
+    - 读持仓行（贵州茅台）：名称 + 持标记、信息列三行、现价
+    - 点「MyPool 10」重复读表头与首行
+  expected:
+    - 表头依次为「名称 信息 现价 涨跌 涨跌幅 得分」，六列 x 起点逐行一致
+    - 得分独立成最右一列、右对齐，与表头「得分」同框，不贴在名称右侧
+    - 信息列显示「量比0.9 / 距高4.6%」等文字信息；持仓行第三行为「持@1700.00」
+    - 名称 4 字 + 持标记完整不截断；「1531.49」现价完整
+    - 字号不变：名称 14、信息 11、现价 15、涨跌与涨跌幅 14、得分 11、表头 11
+    - 除三行信息行高出约 2.5dp 外，各行等高；单池视图与所有股票池视图列位置相同
+    - 点任意行仍能弹出个股详情弹窗
+  automated: false
+  last_run: 2026-12-27
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261227-04-M30.md 第 4.1~4.5 节、docs/preview-m30-market.png、docs/preview-m30-market-pool.png、docs/preview-m30-detail.png
