@@ -6,9 +6,21 @@ A 股选股 Android App：接入行情平台获取准实时数据，用可配置
 
 > **代码仓库**：<https://github.com/Rocky-TH/Stock_Pick>（公开；master 分支即本地交付状态，签名密钥与安装包不入库）
 
+## 下载安装（手机端）
+
+| 通道 | 链接 | 装到的是什么 |
+| --- | --- | --- |
+| **稳定版** | <https://github.com/Rocky-TH/Stock_Pick/releases/latest> | `StockPick-1.0.0-release.apk` —— V1.0 / build 20 |
+| 最新迭代 | <https://github.com/Rocky-TH/Stock_Pick/releases/tag/v1.0.1-Beta> | `StockPick-1.0.1-Beta.apk` —— V1.0 Beta1 / build 21（预发布） |
+| 全部版本 | <https://github.com/Rocky-TH/Stock_Pick/releases> | 按 tag 列全部 Release 与预发布 |
+
+- 手机浏览器打开对应页面 → 点 APK 下载 → 系统提示时允许「安装未知来源应用」→ 安装。
+- 两个包同一签名，互相覆盖升级会保留股票池、策略参数、持仓成本与本地行情库；**升级前不要卸载**，卸载或换签名才会清配置。
+- 每个 Release 都写了版本号与 SHA-256，下载后可自行核对。
+
 ## 当前状态
 
-- 阶段：**M33 版本规则三段式落地，当前迭代 1.0.1-Beta**（正式号 V1.0 + Beta 段 1；升级页显示「当前版本 V1.0 Beta1 (build 21)」）
+- 阶段：**M33 版本规则三段式落地，当前迭代 1.0.1-Beta**（正式号 V1.0 + Beta 段 1；升级页显示「当前版本 V1.0 Beta1 (build 21)」；已发布到 GitHub Releases，手机可直接下载安装）
 - 代码：`gradle :app:assembleDebug test detekt`、`gradle :app:lintRelease` 与 `gradle :app:assembleRelease` 在 JDK 17 + Android SDK 35 环境实跑通过
 - 安装包：`dist/StockPick-1.0.1-Beta.apk`（8,475,886 B ≈ 8.08 MiB，versionCode 21 / 1.0.1-Beta，v2 + v3 签名，zipalign 通过，可从 1.0.0 直接覆盖升级，默认清单地址为空）
 - 测试：359 条单元测试全绿（45 个测试集，其中尾盘 37 条、版本标签 5 条）；系统用例 125 条（有效 120 条、废弃 5 条）全部通过，报告见 `tests/system/reports/STR-20261227-07-M33.md`
