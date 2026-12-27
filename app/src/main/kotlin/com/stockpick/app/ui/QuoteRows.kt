@@ -1,5 +1,6 @@
 package com.stockpick.app.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,9 +20,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stockpick.app.detail.MarketDetailRepository
@@ -36,8 +40,16 @@ import com.stockpick.domain.strategy.model.SignalTag
 import com.stockpick.domain.strategy.spi.KlineSource
 import java.util.Locale
 
+/**
+ * 列宽与字号：与选股页 PoolTable 同一套数，两页切来切时文字不再左右跳。
+ *
+ * 旧版表头 12sp、行左右 10dp、上下 4dp，数字列没有尾部留白也不锁 fontScale；
+ * 系统字体一放大，「+1234.56」就把「+3.21%」挤成「+3.2…」。现在表头 11sp、
+ * 行 12/6、数字列 fontScale 钉 1.0 并留 4dp 尾巴，权重也给足：名称 1.45、
+ * 现价 1.15、涨跌 0.95、涨跌幅 1.05（合计 4.6，名称列约占三分之一）。
+ */
 private const val ROW_HEIGHT = 52
-private const val HEADER_FONT = 12
+private const val HEADER_FONT = 11
 private const val ROW_FONT = 14
 private const val PRICE_FONT = 15
 private const val SUB_FONT = 11
@@ -45,8 +57,31 @@ private const val SUB_LINE = 13
 private const val PERCENT = 100.0
 private const val QUOTE_LIMIT = 90
 private const val THIN_DIVIDER = 0.5
-private const val W_NAME = 1.5f
-private const val W_CELL = 1f
+private const val PAD_H = 12
+private const val ROW_PAD_V = 6
+private const val CELL_END_PAD = 4
+private const val W_NAME = 1.45f
+private const val W_PRICE = 1.15f
+private const val W_CHANGE = 0.95f
+private const val W_PCT = 1.05f
+
+/**
+ * 名称列右侧留白：得分小字贴在列尾，不留白就和现价糊成「46分7.69」。
+ *
+ * 选股页的得分是独立窄列，天然有间隔；行情页按 M27 的定案把得分留在名称右侧小字，
+ * 于是列尾必须自己留一口气——这口气是 6dp，比数字列内部的 4dp 尾距更宽一档。
+ */
+private const val NAME_END_PAD = 6
+
+/** 数字列样式：权重 + 字号，免得每个格子都摊两个参数。 */
+private class CellStyle(val weight: Float, val fontSize: Int)
+
+private val PRICE_STYLE = CellStyle(W_PRICE, PRICE_FONT)
+private val CHANGE_STYLE = CellStyle(W_CHANGE, ROW_FONT)
+private val PCT_STYLE = CellStyle(W_PCT, ROW_FONT)
+
+/** 数字列不吃系统字体放大：列宽按 1.0 配死，与选股页口径一致。 */
+private const val CELL_FONT_SCALE = 1.0f
 
 /** 行情页依赖，打包传入避免参数越堆越多。 */
 internal class QuoteDeps(
@@ -80,19 +115,28 @@ internal data class QuoteRowData(
 @Composable
 internal fun QuoteHeaderRow() {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(StockColors.Card)
+            .padding(horizontal = PAD_H.dp, vertical = ROW_PAD_V.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         HeaderCell("名称/代码", W_NAME)
-        HeaderCell("现价", W_CELL)
-        HeaderCell("涨跌", W_CELL)
-        HeaderCell("涨跌幅", W_CELL)
+        HeaderCell("现价", W_PRICE)
+        HeaderCell("涨跌", W_CHANGE)
+        HeaderCell("涨跌幅", W_PCT)
     }
 }
 
 @Composable
 private fun RowScope.HeaderCell(text: String, weight: Float) {
-    Text(text = text, color = StockColors.SubText, fontSize = HEADER_FONT.sp, modifier = Modifier.weight(weight))
+    Text(
+        text = text,
+        color = StockColors.SubText,
+        fontSize = HEADER_FONT.sp,
+        maxLines = 1,
+        modifier = Modifier.weight(weight),
+    )
 }
 
 /** 一行行情：名称/代码 + 现价 + 涨跌额 + 涨跌幅，点开看日/周/月 K 线。 */
@@ -106,18 +150,18 @@ internal fun QuoteRow(data: QuoteRowData, onClick: () -> Unit) {
             // heightIn：系统字体放大时行高跟着长，副标题不会被切掉一半
             .heightIn(min = ROW_HEIGHT.dp)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .padding(horizontal = PAD_H.dp, vertical = ROW_PAD_V.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         QuoteNameCell(data)
-        QuoteCell(money(quote.last), priceColor(change), PRICE_FONT)
-        QuoteCell(String.format(Locale.CHINA, "%+.2f", quote.last - quote.prevClose), priceColor(change), ROW_FONT)
-        QuoteCell(String.format(Locale.CHINA, "%+.2f%%", change), priceColor(change), ROW_FONT)
+        QuoteCell(money(quote.last), priceColor(change), PRICE_STYLE)
+        QuoteCell(changeAmount(quote), priceColor(change), CHANGE_STYLE)
+        QuoteCell(String.format(Locale.CHINA, "%+.2f%%", change), priceColor(change), PCT_STYLE)
     }
     HorizontalDivider(
         color = StockColors.Divider,
         thickness = THIN_DIVIDER.dp,
-        modifier = Modifier.padding(start = 10.dp),
+        modifier = Modifier.padding(start = PAD_H.dp),
     )
 }
 
@@ -127,6 +171,9 @@ internal fun QuoteRow(data: QuoteRowData, onClick: () -> Unit) {
  * M27 起策略结论不再占一整行：`★46分` 贴在名称右侧，一眼能看出有没有入选。
  * 运行时间与得分构成不在这行铺开（一列只有 ~120dp，挤三行会互相截断），
  * 点开个股弹窗里的「上次运行 …」一行照样能看到完整来源。
+ *
+ * 入选的票名称用强调色 + 半粗，与选股页 PoolRow 的 NameCell 同一处理：
+ * 两页看同一只票，"是否入选"的视觉信号必须一样。
  */
 @Composable
 private fun RowScope.QuoteNameCell(data: QuoteRowData) {
@@ -134,12 +181,14 @@ private fun RowScope.QuoteNameCell(data: QuoteRowData) {
     // 成本与盈亏一起算：有成本才有盈亏，拆成两个可空值反而要多判一次
     val holding = cost?.let { it to (data.quote.last / it - 1.0) * PERCENT }
     val snap = data.snap
-    Column(modifier = Modifier.weight(W_NAME)) {
+    val passed = snap?.passed == true
+    Column(modifier = Modifier.weight(W_NAME).padding(end = NAME_END_PAD.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = data.name,
-                color = StockColors.Text,
+                color = if (passed) StockColors.Accent else StockColors.Text,
                 fontSize = ROW_FONT.sp,
+                fontWeight = if (passed) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -196,15 +245,21 @@ private fun HeldTag() {
     )
 }
 
+/** 数字列：锁 fontScale、右对齐留 4dp 尾巴，与选股页 CellText 同一处理。 */
 @Composable
-private fun RowScope.QuoteCell(text: String, color: Color, fontSize: Int) {
-    Text(
-        text = text,
-        color = color,
-        fontSize = fontSize.sp,
-        fontFamily = FontFamily.Monospace,
-        modifier = Modifier.weight(W_CELL),
-    )
+private fun RowScope.QuoteCell(text: String, color: Color, style: CellStyle) {
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, CELL_FONT_SCALE)) {
+        Text(
+            text = text,
+            color = color,
+            fontSize = style.fontSize.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Normal,
+            maxLines = 1,
+            modifier = Modifier.weight(style.weight).padding(end = CELL_END_PAD.dp),
+        )
+    }
 }
 
 /** 详情弹窗：补一次日线再交给统一的 [StockDetailDialog]（含档案、分时、北向扩展）。 */
@@ -250,5 +305,9 @@ private fun signalTagOf(label: String): SignalTag? =
 
 internal fun changeOf(quote: Quote): Double =
     if (quote.prevClose <= 0.0) 0.0 else (quote.last / quote.prevClose - 1.0) * PERCENT
+
+/** 涨跌额：现价 − 昨收，带符号两位小数。 */
+private fun changeAmount(quote: Quote): String =
+    String.format(Locale.CHINA, "%+.2f", quote.last - quote.prevClose)
 
 internal fun money(value: Double): String = String.format(Locale.CHINA, "%.2f", value)

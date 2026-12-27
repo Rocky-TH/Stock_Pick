@@ -310,25 +310,26 @@
   evidence: tests/system/reports/STR-20261226-01-M26.md 第 4.3 节、docs/preview-m26-market.png
 
 - id: STC-MKT-017
-  title: 行情页选池条与上边框留白、字号放大且行高协调
-  requirement: REQ-20261226-01
+  title: 行情页版式与选股页共用一套尺子（工具条 + 两行池头 + 12/6 表格）
+  requirement: REQ-20261227-03
   scenario: S-02
   priority: P1
   preconditions:
     - 至少有一个自建股票池
   steps:
-    - 进入行情页，观察顶部「所有股票池 / 各池」选择条与上方卡片的间距
-    - 读选择条 chip 字号与可点面积
-    - 观察标题行、表头与列表行的字号及行高
+    - 进入行情页，观察顶部 chips 的容器形态与两侧留白
+    - 读池头两行的文案与字号，以及右侧刷新周期
+    - 观察表头、列表行、页脚的字号与内边距
+    - 切到选股页，并排比对两页的左边缘、表头字号与行高
   expected:
-    - 选择条与上方区域之间有约 8dp 留白，不再与上边框贴合
-    - chip 文案 13sp、高度约 28dp，可点面积明显大于 M23 版本
-    - 标题 15sp、表头 12sp、副行 11sp，列表行高约 52dp，主行与副行不再互相挤压
-    - 现价 15sp 完整显示（如 1531.49 不被截断）
+    - chips 位于工具条卡片内（左右 10dp、上 10 下 6），底部 0.5dp 收口线，chip 左边缘与下方文字对齐
+    - 池头两行：第一行 14sp 范围名 + 右侧 11sp 刷新周期（失败时「刷新失败 重试」可点）；第二行 11sp「共 N 只 · 已显示全部[ · 持仓 M 只]」
+    - 表头 11sp；列表行左右 12dp 上下 6dp、行高约 52dp；分隔线距左 12dp；页脚左右 12dp 上下 4dp
+    - 与选股页并排：左边缘、表头字号、行高一致，切换页签文字不左右跳
   automated: false
-  last_run: 2026-12-26
+  last_run: 2026-12-27
   last_result: 通过
-  evidence: tests/system/reports/STR-20261226-01-M26.md 第 4.3 节、docs/preview-m26-market.png
+  evidence: tests/system/reports/STR-20261227-03-M29.md 第 4.2 节、docs/preview-m29-market.png、docs/preview-m29-strategy.png
 
 - id: STC-MKT-018
   title: 行情页策略运行结果改为股票名称右侧小字显示
@@ -352,3 +353,25 @@
   last_run: 2026-12-27
   last_result: 通过
   evidence: tests/system/reports/STR-20261227-01-M27.md 第 4.1 节、docs/preview-m27-market.png
+
+- id: STC-MKT-019
+  title: 行情页 chips 带只数、池头标题按范围区分、得分与现价分列不粘连
+  requirement: REQ-20261227-03
+  scenario: S-02
+  priority: P1
+  preconditions:
+    - 2 个自建池（10 只 / 1 只），已存在逐票上次策略快照
+  steps:
+    - 进入行情页，读范围 chips 的文案
+    - 保持选中「所有股票池」，读池头第一行
+    - 点「MyPool 10」，读池头第一行与第二行
+    - 观察行内名称右侧得分小字与现价之间的间距
+  expected:
+    - chips 为「所有股票池 2」「MyPool 10」「TechPool 1」；内置范围池（全 A/深市）只显示名字
+    - 选「所有股票池」时第一行为「所有股票池（2 个池）」；选单池时只写池名
+    - 得分小字与现价之间约 6dp 间隔，不出现「46分7.69」这类粘连
+    - 数字列之间不互相侵入（1531.49、+2.12% 均完整）
+  automated: false
+  last_run: 2026-12-27
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261227-03-M29.md 第 4.1/4.3/4.4 节、docs/preview-m29-market.png、docs/preview-m29-market-pool.png
