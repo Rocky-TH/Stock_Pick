@@ -40,6 +40,7 @@ import com.stockpick.core.designsystem.StockColors
 import com.stockpick.domain.update.model.UpdateManifest
 import com.stockpick.domain.update.policy.UpdatePolicy
 import com.stockpick.domain.update.policy.UpdateVerdict
+import com.stockpick.domain.update.policy.VersionLabel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.io.File
@@ -123,10 +124,15 @@ private fun VersionCard(manager: UpdateManager) {
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(
-            text = "当前版本 ${manager.currentVersionName} (${manager.currentVersionCode})",
+            text = "当前版本 ${VersionLabel.of(manager.currentVersionName)} (build ${manager.currentVersionCode})",
             fontSize = TITLE_FONT.sp,
             fontWeight = FontWeight.SemiBold,
             color = StockColors.Text,
+        )
+        Text(
+            text = "版本号 ${manager.currentVersionName}：前两段是正式版本，第三段是 Beta 序号",
+            fontSize = NOTE_FONT.sp,
+            color = StockColors.SubText,
         )
         Text(
             text = "签名 " + (manager.currentSignature()?.take(SIGNATURE_SHOWN) ?: "读取失败") + "…",

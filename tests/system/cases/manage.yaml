@@ -790,3 +790,25 @@
   last_run: 2026-12-27
   last_result: 通过
   evidence: tests/system/reports/STR-20261227-06-M32.md 第 4 节、docs/preview-m32-strategy.png
+- id: STC-MGT-039
+  title: 版本号三段式展示（发布版 V1.0、Beta 版 V1.0 BetaN），1.0.x-Beta 覆盖升级保留配置
+  requirement: REQ-20261227-07
+  scenario: S-05
+  priority: P0
+  preconditions:
+    - 已从 1.0.0（versionCode 20）覆盖升级到 1.0.1-Beta（versionCode 21）
+  steps:
+    - 进 我的 → 软件升级，读版本卡标题与解释行
+    - 用 aapt2 dump badging 核对包内 versionCode / versionName
+    - 回到「我的」页看统计
+    - 单测核对 VersionLabel 对发布版、Beta 版、异常版本的映射
+  expected:
+    - 标题显示「当前版本 V1.0 Beta1 (build 21)」：前两段为正式版本 V1.0，第三段为 Beta 序号
+    - 解释行「版本号 1.0.1-Beta：前两段是正式版本，第三段是 Beta 序号」在 392dp 屏上单行不折断
+    - 包内为 versionCode 21 / versionName 1.0.1-Beta
+    - 覆盖升级后「持仓 1 笔 · 策略 12 条 · 池 2 个」全保留
+    - 1.0.0→V1.0、1.1.0→V1.1、2.0.0→V2.0；1.0.3-Beta→V1.0 Beta3；非三段号原样返回
+  automated: false
+  last_run: 2026-12-27
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261227-07-M33.md 第 4 节、docs/preview-m33-version.png
