@@ -741,3 +741,28 @@
   last_run: 2026-12-27
   last_result: 通过
   evidence: tests/system/reports/STR-20261227-01-M27.md 第 4.2 节、docs/preview-m27-tailcard.png
+- id: STC-MGT-037
+  title: 策略卡片单行化，点名称进编辑弹窗，删除入口移入弹窗
+  requirement: REQ-20261227-05
+  scenario: S-05
+  priority: P0
+  preconditions:
+    - 已从 1.10.3 覆盖升级到 1.10.4（策略 12 条、池 2 个保留）
+    - 卖出策略下存在一条自定义策略（非内置）
+  steps:
+    - 进入管理中心 → 策略，观察五类分组内的策略条目形态
+    - 数一屏（1080×2340）能看到几个类别块
+    - 点「放量突破 · 内置」的名称区域
+    - 关闭弹窗，滚到自定义策略，点其名称
+    - 在弹窗里点「删除这条策略」，看是否进入二次确认，最后取消
+  expected:
+    - 每条策略只有一个行高（约 42dp），行内只有「名称（内置带 · 内置）+ 启用/停用 + 开关」三项
+    - 卡片上不再出现「▾ 参数 / ▴ 参数」折叠入口、「编辑」「删除」按钮，也没有参数摘要文字
+    - 五类首屏可同时看到选股 / 条件筛选 / 打分 / 买入四类条目与第五类标题
+    - 点名称弹出「编辑XX策略」，标题与类别一致，参数按 schema 逐项列出，名称可改
+    - 内置策略弹窗底部没有删除入口；自定义策略弹窗底部有红色「删除这条策略」
+    - 点删除后编辑弹窗关闭，弹出「删除策略」二次确认（含策略名与类别），取消后条目仍存在
+  automated: false
+  last_run: 2026-12-27
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261227-05-M31.md 第 4 节、docs/preview-m31-strategy-list.png、docs/preview-m31-edit-builtin.png、docs/preview-m31-edit-custom.png

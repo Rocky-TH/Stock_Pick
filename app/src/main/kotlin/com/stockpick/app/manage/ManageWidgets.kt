@@ -33,7 +33,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -97,13 +96,14 @@ fun ConfirmDialog(
 data class StrategyDraft(val name: String, val params: Map<String, String>)
 
 /**
- * 策略编辑弹窗：名称 + 每个参数一个输入框。
+ * 策略编辑弹窗：名称 + 每个参数一个输入框 +（自定义策略）底部删除入口。
  *
  * 参数清单来自 [StrategyParamSchema]，不再让用户手写「键=值」——
  * 键名写错是之前最容易出现的失效方式（改了参数引擎读不到，界面上却看不出来）。
  * 草稿里 schema 没覆盖的键也会补成输入框，保证老数据编辑一次不会丢。
+ * 卡片上不再有独立的编辑/删除按钮，两个动作都从这里进。
  */
-@Suppress("LongParameterList") // 弹窗固有三件套：标题、类别（决定参数清单）、草稿 + 确认/取消
+@Suppress("LongParameterList") // 弹窗固有三件套：标题、类别（决定参数清单）、草稿 + 三个回调
 @Composable
 fun StrategyDialog(
     title: String,
@@ -113,6 +113,8 @@ fun StrategyDialog(
     onDismiss: () -> Unit,
     /** 类别层面的补充说明（如条件筛选的「缺失按不通过处理」）。 */
     hint: String? = null,
+    /** 非空时在弹窗底部给出删除入口；内置策略传 null（不可删）。 */
+    onDelete: (() -> Unit)? = null,
 ) {
     val form = remember(category, draft) {
         StrategyFormState(draft.name, StrategyParamSchema.rows(category, draft.params))
@@ -120,7 +122,7 @@ fun StrategyDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
-        text = { StrategyForm(form, hint) },
+        text = { StrategyForm(form, hint, onDelete) },
         confirmButton = {
             TextButton(
                 onClick = {
@@ -147,9 +149,9 @@ private class StrategyFormState(initialName: String, val rows: List<Pair<ParamFi
     }
 }
 
-/** 弹窗正文：名称 + 参数输入框列表（超出高度在框内滚动）+ 类别说明。 */
+/** 弹窗正文：名称 + 参数输入框列表（超出高度在框内滚动）+ 类别说明 + 删除入口。 */
 @Composable
-private fun StrategyForm(form: StrategyFormState, hint: String?) {
+private fun StrategyForm(form: StrategyFormState, hint: String?, onDelete: (() -> Unit)?) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
             value = form.name,
@@ -171,6 +173,14 @@ private fun StrategyForm(form: StrategyFormState, hint: String?) {
         }
         hint?.let {
             Text(it, fontSize = 11.sp, color = StockColors.SubText, lineHeight = 16.sp)
+        }
+        onDelete?.let { delete ->
+            Text(
+                text = "删除这条策略",
+                color = StockColors.Up,
+                fontSize = MGT_TITLE_FONT.sp,
+                modifier = Modifier.clickable(onClick = delete).padding(vertical = 2.dp),
+            )
         }
     }
 }
@@ -251,110 +261,49 @@ class StrategyActions(
 )
 
 /**
- * 策略卡片：默认只一行「名称 + 启用开关」，参数摘要与编辑/删除收在「参数 ▾」后面。
+ * 策略卡片：只有一行「名称 + 启用状态 + 开关」。
  *
- * 一屏能看到更多条策略，判断"哪几条开着"不用逐张卡片读参数。
+ * 点名称整块进编辑弹窗——名称、参数、参数摘要、编辑按钮原先挤在两行里，
+ * 一屏读不完「哪几条开着」。收起这一行后，五类十几条策略能一屏看完，
+ * 要改就在弹窗里改，删除也挪进弹窗（内置策略不给删）。
  */
 @Composable
 fun StrategyCard(item: StrategyItem, actions: StrategyActions) {
-    var open by remember(item.id, item.params) { mutableStateOf(false) }
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = StockColors.Card),
     ) {
-        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
-            StrategyCardHead(item) { actions.onToggle(item, it) }
-            StrategyCardLine(
-                item = item,
-                open = open,
-                onToggleParams = { open = !open },
-                onEdit = { actions.onEdit(item) },
-                onDelete = { actions.onDelete(item) },
+        Row(
+            modifier = Modifier.padding(start = 10.dp, top = 2.dp, end = 10.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = item.name + if (item.builtIn) " · 内置" else "",
+                color = StockColors.Text,
+                fontSize = ROW_TITLE_FONT.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable { actions.onEdit(item) }
+                    .padding(vertical = 8.dp),
             )
-            if (open) {
-                Text(
-                    text = paramsToText(item.category, item.params),
-                    color = StockColors.SubText,
-                    fontSize = MGT_NOTE_FONT.sp,
-                    fontFamily = FontFamily.Monospace,
-                    lineHeight = MGT_NOTE_LINE.sp,
-                )
-            }
+            Text(
+                text = if (item.enabled) "启用" else "停用",
+                color = if (item.enabled) StockColors.Accent else StockColors.SubText,
+                fontSize = MGT_NOTE_FONT.sp,
+            )
+            Switch(
+                checked = item.enabled,
+                onCheckedChange = { actions.onToggle(item, it) },
+                modifier = Modifier.padding(start = 2.dp).heightIn(max = SWITCH_HEIGHT),
+            )
         }
     }
 }
 
-/** 卡片首行：名称 + 启用状态 + 开关。 */
-@Composable
-private fun StrategyCardHead(item: StrategyItem, onToggle: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text = item.name + if (item.builtIn) " · 内置" else "",
-            color = StockColors.Text,
-            fontSize = ROW_TITLE_FONT.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            text = if (item.enabled) "启用" else "停用",
-            color = if (item.enabled) StockColors.Accent else StockColors.SubText,
-            fontSize = MGT_NOTE_FONT.sp,
-        )
-        Switch(
-            checked = item.enabled,
-            onCheckedChange = onToggle,
-            modifier = Modifier.padding(start = 2.dp).heightIn(max = SWITCH_HEIGHT),
-        )
-    }
-}
-
-/** 卡片次行：参数折叠入口 + 两项摘要 + 编辑/删除。 */
-@Suppress("LongParameterList") // 策略项 + 三个动作，都是这一行直接要用的
-@Composable
-private fun StrategyCardLine(
-    item: StrategyItem,
-    open: Boolean,
-    onToggleParams: () -> Unit,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text = if (open) "▴ 参数" else "▾ 参数",
-            color = StockColors.Accent,
-            fontSize = MGT_NOTE_FONT.sp,
-            modifier = Modifier.clickable(onClick = onToggleParams).padding(vertical = 2.dp),
-        )
-        Text(
-            text = "  ·  ${paramsBrief(item.category, item.params)}",
-            color = StockColors.SubText,
-            fontSize = MGT_NOTE_FONT.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        SmallAction("编辑", onClick = onEdit)
-        if (!item.builtIn) SmallAction("删除", onClick = onDelete)
-    }
-}
-
-/** 卡片上的参数摘要：把历史别名换回规范键名，别在卡片上露出 `turnover` 这类内部写法。 */
-fun paramsToText(category: StrategyCategory, params: Map<String, String>): String {
-    val named = StrategyParamSchema.canonicalNames(category, params)
-    return named.entries.joinToString("\n") { "${it.key}=${it.value}" }
-}
-
-/** 摘要一行：只取前两项，够判断"这条策略的核心阈值"。 */
-private fun paramsBrief(category: StrategyCategory, params: Map<String, String>): String {
-    val named = StrategyParamSchema.canonicalNames(category, params)
-    return named.entries.take(BRIEF_ITEMS).joinToString(" ") { "${it.key}=${it.value}" } +
-        if (named.size > BRIEF_ITEMS) " …" else ""
-}
-
 private const val MULTILINE_MIN = 3
-private const val BRIEF_ITEMS = 2
 private const val ROW_TITLE_FONT = 12
 private val SWITCH_HEIGHT = 32.dp
 

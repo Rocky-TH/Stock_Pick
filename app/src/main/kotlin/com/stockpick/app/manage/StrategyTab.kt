@@ -58,7 +58,7 @@ fun StrategyTab(
     ) {
         SectionHeader(
             "策略管理",
-            "五类按顺序参与运行：选股 → 条件筛选 → 打分排序（含买入/卖出信号）；改完重跑即生效。" +
+            "五类按顺序参与运行：选股 → 条件筛选 → 打分排序（含买入/卖出信号）；点策略名称进编辑弹窗，右侧开关直接启用/停用，改完重跑即生效。" +
                 "尾盘战法单列在最后：可启用/停用、可被股票池绑定（绑定只做标记，不缩小扫描范围），" +
                 "参数与定时在卡片里配。",
         )
@@ -113,6 +113,14 @@ fun StrategyTab(
             },
             onDismiss = { editing = null },
             hint = item.category.hint(),
+            onDelete = if (item.builtIn) {
+                null
+            } else {
+                {
+                    editing = null
+                    deleting = item
+                }
+            },
         )
     }
     deleting?.let { item ->
@@ -151,7 +159,9 @@ private fun StrategyCategoryBlock(
                 )
                 SmallAction("+ 新增") { actions.onAdd() }
             }
-            items.forEach { item -> StrategyRowRow(item, actions) }
+            Column(verticalArrangement = Arrangement.spacedBy(ITEM_GAP)) {
+                items.forEach { item -> StrategyCard(item, actions) }
+            }
         }
     }
 }
@@ -180,5 +190,8 @@ private fun StrategyCategory.hint(): String? = if (this == StrategyCategory.FILT
 } else {
     null
 }
+
+/** 同一类内策略条目之间的间距：卡片自己已有一行内边距，这里只留一条细缝。 */
+private val ITEM_GAP = 4.dp
 
 
