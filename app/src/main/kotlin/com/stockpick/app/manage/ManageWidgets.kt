@@ -3,6 +3,7 @@ package com.stockpick.app.manage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -32,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -266,6 +268,10 @@ class StrategyActions(
  * 点名称整块进编辑弹窗——名称、参数、参数摘要、编辑按钮原先挤在两行里，
  * 一屏读不完「哪几条开着」。收起这一行后，五类十几条策略能一屏看完，
  * 要改就在弹窗里改，删除也挪进弹窗（内置策略不给删）。
+ *
+ * 行高按 [STRATEGY_ROW_MIN] 撑足：一行只装三项之后如果还沿用 42dp，
+ * 白卡片会挤成"表格线"，读起来比两行版更累。开关视觉按 [SWITCH_SCALE] 收小
+ * （只缩绘制、不动布局，触控区域仍是原来那 52×32）。
  */
 @Composable
 fun StrategyCard(item: StrategyItem, actions: StrategyActions) {
@@ -274,7 +280,10 @@ fun StrategyCard(item: StrategyItem, actions: StrategyActions) {
         colors = CardDefaults.cardColors(containerColor = StockColors.Card),
     ) {
         Row(
-            modifier = Modifier.padding(start = 10.dp, top = 2.dp, end = 10.dp, bottom = 2.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = STRATEGY_ROW_MIN)
+                .padding(start = 12.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -287,25 +296,50 @@ fun StrategyCard(item: StrategyItem, actions: StrategyActions) {
                 modifier = Modifier
                     .weight(1f)
                     .clickable { actions.onEdit(item) }
-                    .padding(vertical = 8.dp),
+                    .padding(vertical = 12.dp),
             )
             Text(
                 text = if (item.enabled) "启用" else "停用",
                 color = if (item.enabled) StockColors.Accent else StockColors.SubText,
                 fontSize = MGT_NOTE_FONT.sp,
             )
-            Switch(
-                checked = item.enabled,
-                onCheckedChange = { actions.onToggle(item, it) },
-                modifier = Modifier.padding(start = 2.dp).heightIn(max = SWITCH_HEIGHT),
-            )
+            StrategySwitch(item.enabled) { actions.onToggle(item, it) }
         }
+    }
+}
+
+/** 启用开关：固定占位 + 视觉缩放，保证逐行右边缘对齐且不撑宽卡片。 */
+@Composable
+private fun StrategySwitch(enabled: Boolean, onToggle: (Boolean) -> Unit) {
+    Box(
+        modifier = Modifier.width(SWITCH_BOX).padding(start = 4.dp),
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        Switch(
+            checked = enabled,
+            onCheckedChange = onToggle,
+            modifier = Modifier
+                .heightIn(max = SWITCH_HEIGHT)
+                .graphicsLayer {
+                    scaleX = SWITCH_SCALE
+                    scaleY = SWITCH_SCALE
+                },
+        )
     }
 }
 
 private const val MULTILINE_MIN = 3
 private const val ROW_TITLE_FONT = 12
 private val SWITCH_HEIGHT = 32.dp
+
+/** 策略条目最小行高：一行只装三项后仍要留出呼吸，52dp 与行情列表同一把尺子。 */
+private val STRATEGY_ROW_MIN = 52.dp
+
+/** 开关视觉缩放：只缩绘制不动布局，触控区域保持原尺寸。 */
+private const val SWITCH_SCALE = 0.82f
+
+/** 缩放后开关的布局占位，避免 Row 仍按 52dp 原尺寸留白。 */
+private val SWITCH_BOX = 46.dp
 
 /** 参数列表最多占这么高，再多就在弹窗里滚动，避免把确认按钮顶出屏幕。 */
 private val PARAM_AREA_MAX = 300.dp

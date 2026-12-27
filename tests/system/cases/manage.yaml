@@ -766,3 +766,27 @@
   last_run: 2026-12-27
   last_result: 通过
   evidence: tests/system/reports/STR-20261227-05-M31.md 第 4 节、docs/preview-m31-strategy-list.png、docs/preview-m31-edit-builtin.png、docs/preview-m31-edit-custom.png
+
+- id: STC-MGT-038
+  title: 策略条目行高 52dp、启用开关缩到 0.82，1.0.0 Release 覆盖升级保留配置
+  requirement: REQ-20261227-06
+  scenario: S-05
+  priority: P0
+  preconditions:
+    - 已从 1.10.4 覆盖升级到 1.0.0（versionCode 20），池 2 个 / 股票 11 只 / 策略 12 条 / 持仓 1 保留
+  steps:
+    - 进入管理中心 → 策略，量条目文本与开关的像素尺寸
+    - 数一屏能看到的类别块数量
+    - 点条目开关区域，确认只切换启用态、不弹编辑弹窗
+    - 点条目名称，确认仍进「编辑XX策略」弹窗
+    - 进 我的 → 软件升级，读「当前版本」
+  expected:
+    - 条目行高约 52dp（文本热区 ≈132px），比 42dp 版更高，行内仍只有「名称 + 启用/停用 + 开关」三项
+    - 开关视觉宽度约 0.82 倍（≈120px），右端与卡片边缘留约 8dp；触控命中区不缩小，点击仍生效
+    - 一屏（1080×2340）仍可看到选股 / 条件筛选 / 打分 / 买入四类条目（第五类「卖出策略」块头需下滚）
+    - 点名称弹出「编辑XX策略」，参数与名称可改，内置策略仍无删除入口
+    - 升级页显示「当前版本 1.0.0 (20)」，两池 11 只、12 条策略、1 笔持仓均未丢失
+  automated: false
+  last_run: 2026-12-27
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261227-06-M32.md 第 4 节、docs/preview-m32-strategy.png
