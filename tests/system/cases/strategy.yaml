@@ -797,27 +797,29 @@
   evidence: tests/system/reports/STR-20261225-01-M21.md 第 4.3 节
 
 - id: STC-STR-039
-  title: 扫描/处置结果通知与点击直达尾盘页
-  requirement: REQ-20261225-02
+  title: 扫描/处置结果通知点开直达尾盘结果弹窗（M28 改写，替代 STC-STR-049）
+  requirement: REQ-20261227-02
   scenario: S-07
   priority: P1
   preconditions:
     - 通知权限已授予
-    - 能在模拟器上强制运行 WorkManager 任务
+    - 曾跑过一次尾盘扫描，批次已落盘（files/tail/tail-batch.json）
   steps:
     - 强制运行扫描任务，展开通知栏查看通知
-    - 点通知，确认落在尾盘页
+    - 先把 App 停在「我的」页，点开该通知
+    - 关闭结果弹窗，切到「数据源」页签再切回「策略」
     - 强制运行处置任务（批次含入选票），查看处置通知
     - 关掉通知权限后再跑一次，查看页面提示
   expected:
     - 扫描通知标题「尾盘扫描：入选 N 只 / 没有可买的票」，正文含池名与入选/观察/淘汰只数
+    - 点通知落在「管理中心 → 策略」并**直接弹出「尾盘扫描结果」**，弹窗内是逐票得分与淘汰首因（不用再点「查看结果」）
+    - 关闭后切页签往返不再自动弹第二次（直达标记已清）
     - 处置通知标题「尾盘处置：N 只待处理」
-    - 点通知切到「尾盘」tab
-    - 未授权时不弹通知，页面顶部提示「通知未开启」
+    - 未授权时不弹通知，卡片上的通知提示仍在
   automated: false
-  last_run: 2026-12-25
+  last_run: 2026-12-27
   last_result: 通过
-  evidence: tests/system/reports/STR-20261225-01-M21.md 第 4.3 与 4.4 节、docs/preview-m21-tail-notify.png
+  evidence: tests/system/reports/STR-20261227-02-M28.md 第 4.2 节、docs/preview-m28-result.png
 
 - id: STC-STR-040
   title: 四组参数输入框编辑、保存与落盘
@@ -965,6 +967,9 @@
   evidence: tests/system/reports/STR-20261225-03-M23.md 第 4.2 节、docs/preview-m23-market.png、docs/preview-m23-detail.png
 
 - id: STC-STR-046
+  status: DEPRECATED
+  deprecated_by: STC-MGT-036
+  deprecated_note: M27 删除选股页尾盘模式与第二行「策略」按钮，尾盘改为策略管理里的独立条目并在卡片内运行；本用例描述的三行工具条与「尾盘战法」chips 均已不存在
   title: 尾盘战法作为选股页第二种策略运行（无独立页面）
   requirement: REQ-20261225-04
   scenario: S-02
@@ -1014,6 +1019,9 @@
   evidence: tests/system/reports/STR-20261225-04-M24.md 第 4.2 节、docs/preview-m24-group.png、docs/preview-m24-market-detail.png
 
 - id: STC-STR-048
+  status: DEPRECATED
+  deprecated_by: STC-STR-058
+  deprecated_note: M27 删除选股页尾盘模式、M28 改口径为全部自选池后，「跟随选股页所选池」不再成立；范围改由卡片 chip 决定，见 STC-STR-058
   title: 尾盘手动扫描范围跟随选股页所选股票池
   requirement: REQ-20261225-04
   scenario: S-02
@@ -1035,6 +1043,9 @@
   evidence: tests/system/reports/STR-20261225-04-M24.md 第 4.1 节、第 6 节限制说明
 
 - id: STC-STR-049
+  status: DEPRECATED
+  deprecated_by: STC-STR-039
+  deprecated_note: M27 起尾盘入口归到策略管理，M28 起通知直接弹结果弹窗，不再跳选股页尾盘模式
   title: 尾盘定时通知点开直达选股页尾盘模式
   requirement: REQ-20261225-04
   scenario: S-02
@@ -1227,3 +1238,28 @@
   last_run: 2026-12-27
   last_result: 通过
   evidence: tests/system/reports/STR-20261227-01-M27.md 第 4.5 节、docs/preview-m27-strategy.png
+
+- id: STC-STR-058
+  title: 尾盘「所有股票池」范围为全部自建池、绑定只做标记（替代 STC-STR-048）
+  requirement: REQ-20261227-02
+  scenario: S-07
+  priority: P0
+  preconditions:
+    - 至少两个自建池，其中一个只绑了盘中五类策略
+    - 尾盘战法处于启用状态
+  steps:
+    - 进入管理中心 → 策略 → 尾盘战法卡片，确认定时范围 chip 选中「所有股票池」
+    - 读第二行绑定说明与页脚口径
+    - 点「立即扫描」，读上次扫描摘要里的池名与「分析 N 只」
+    - 给「只绑五类」的那个池临时勾上「尾盘战法」并保存，再读绑定说明并复扫一次
+    - 取消该池的尾盘绑定并保存还原
+  expected:
+    - 摘要范围写「所有股票池」，不再出现「（参与 x/y 个池）」
+    - 分析数量等于全部自建池去重后的股票数（实测 2 池合计 11 只）
+    - 未绑定态第二行「未绑定：定时范围仍是全部 N 个自选池」；绑定态「绑定 M 个池：… · 不缩小扫描范围」
+    - 勾选前后扫描范围与分析数量不变（绑定只做标记，不收窄范围）
+    - 页脚口径「独立战法：不计入五类合并口径；默认扫描全部自选池」
+  automated: false
+  last_run: 2026-12-27
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261227-02-M28.md 第 4.1 节、docs/preview-m28-tailcard.png、docs/preview-m28-binding.png

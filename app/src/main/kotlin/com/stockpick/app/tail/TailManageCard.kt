@@ -52,13 +52,19 @@ import java.util.Locale
  * 它是一条**独立战法**而不是第六类盘中策略：自带扫描时点（14:35 起分批买入）与次日处置窗口
  * （9:30~10:00），参数存在 tail-config.json，`stg-tail` 这条目只承担「启用/停用」与「被股票池绑定」。
  * 运行也不再跳到选股页——扫描、进度、逐票结论都在这张卡里完成，选股页只服务盘中五类。
+ *
+ * 范围口径：定时范围选「所有股票池」时扫**全部自建池**（绑定尾盘只做标记，不缩小范围）。
+ * [openResults] 是通知点开的直达标记：进来先把落盘批次读出来，再直接弹结果弹窗，
+ * 消费后回调 [onResultsOpened] 把标记清掉，避免下次进页面又弹一次。
  */
-@Suppress("LongMethod") // 一张卡片就是「头部两开关 → 三行摘要 → 范围 chip → 动作 → 回执」的整段
+@Suppress("LongMethod", "LongParameterList") // 整段卡片（头部两开关 → 三行摘要 → 范围 chip → 动作 → 回执）+ 通知直达的两个入参，属于同一个作用域
 @Composable
 fun TailManageSection(
     deps: TailUiDeps?,
     strategy: StrategyItem?,
     onToggleStrategy: (Boolean) -> Unit,
+    openResults: Boolean = false,
+    onResultsOpened: () -> Unit = {},
 ) {
     if (deps == null) return
     val context = LocalContext.current
@@ -68,6 +74,14 @@ fun TailManageSection(
     var results by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(model) { model.load() }
+    // 通知点开的直达标记：先重读落盘批次（后台扫描写的是磁盘），再弹结果弹窗，最后把标记清掉
+    LaunchedEffect(openResults) {
+        if (openResults) {
+            model.load()
+            results = true
+            onResultsOpened()
+        }
+    }
     val state = model.state()
     val enabled = strategy?.enabled != false
     Card(
@@ -103,7 +117,7 @@ fun TailManageSection(
 private fun TailCardFooter(note: String?) {
     note?.let { Text(it, color = StockColors.Accent, fontSize = FONT_SMALL.sp) }
     Text(
-        text = "独立战法：不计入五类合并口径，只有绑了它的池才进定时范围",
+        text = "独立战法：不计入五类合并口径；默认扫描全部自选池",
         color = StockColors.SubText,
         fontSize = FONT_SMALL.sp,
         maxLines = 1,
@@ -212,7 +226,7 @@ private fun TailManageLines(config: TailConfig, batch: TailBatch?, pools: List<S
     }
 }
 
-/** 定时扫描范围：所有股票池（按绑定过滤）或某个自建池；改完立即重排定时。 */
+/** 定时扫描范围：所有股票池（= 全部自建池）或某个自建池；改完立即重排定时。 */
 @Composable
 private fun TailScopeChips(config: TailConfig, pools: List<StockPool>, onScope: (String) -> Unit) {
     LazyRow(
@@ -302,15 +316,19 @@ internal fun tailTimeline(config: TailConfig, pools: List<StockPool>): String {
     return "扫描 $scan · 处置 $exit · 范围 ${scopeName(config, pools)} · 扫描点 ${config.scanTime}"
 }
 
-/** 绑定了尾盘战法的自建池：只有这些池（加上跟随全局的池）才进「所有股票池」的定时扫描范围。 */
+/**
+ * 绑定了尾盘战法的自建池：只用于显示「哪些池也想按尾盘口径看」。
+ * M28 起绑定**不再收窄扫描范围**——「所有股票池」就是全部自建池，见 `tailScopePools`。
+ */
 internal fun tailBoundPools(pools: List<StockPool>): List<StockPool> =
     pools.filter { it.kind == PoolKind.CUSTOM && ManageDefaults.STRATEGY_TAIL in it.strategyIds }
 
-/** 绑定说明一行：绑定池名直接列出来，没绑定就说清"定时按全部自选池扫描"。 */
+/** 绑定说明一行：绑定只做标记，必须明说它不缩小定时范围，否则用户会以为少扫是数据丢了。 */
 internal fun tailBindingLine(pools: List<StockPool>): String {
     val bound = tailBoundPools(pools)
-    if (bound.isEmpty()) return "未绑定：所有自选池都参与定时扫描"
-    return "绑定 ${bound.size} 个池：${bound.joinToString("、") { it.name }}"
+    val total = pools.count { it.kind == PoolKind.CUSTOM }
+    if (bound.isEmpty()) return "未绑定：定时范围仍是全部 $total 个自选池"
+    return "绑定 ${bound.size} 个池：${bound.joinToString("、") { it.name }} · 不缩小扫描范围"
 }
 
 /** 上次扫描一行：没跑过就直说，跑过给时间、池、数量与耗时。 */

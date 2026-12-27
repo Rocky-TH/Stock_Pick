@@ -19,8 +19,8 @@ import java.util.Locale
 /**
  * 尾盘战法的消息提示：扫描完成与次日处置各一条通知。
  *
- * 通知点开落到管理中心策略页的尾盘战法卡片（`MainActivity` 读 `open_tail` 附加参数切页签），
- * 用户那边点「查看结果」就能看到逐票结论，不再需要先回选股页。
+ * 点通知直达「尾盘扫描结果」弹窗：`MainActivity` 读 [EXTRA_OPEN_TAIL] 切到管理中心策略页，
+ * 再按 [EXTRA_OPEN_TAIL_RESULT] 直接弹逐票结论——不用先落到页面上再点「查看结果」。
  * 通道用 IMPORTANCE_HIGH，锁屏也能看到；Android 13 起第一次需要用户授予通知权限，
  * 没授予时 [NotificationManagerCompat.areNotificationsEnabled] 为 false，这里安静跳过，
  * 页面上的「上次扫描」仍然是最新的——结果不会因为通知被关掉而丢。
@@ -112,11 +112,15 @@ object TailNotifier {
         runCatching { manager.notify(id, notification) }
     }
 
-    /** 点通知进「尾盘」页：用 singleTop 复用实例，避免每次点通知都压一个新 Activity。 */
+    /**
+     * 点通知进「管理中心 → 策略」并**直接弹**尾盘结果弹窗：
+     * 用 singleTop 复用实例，避免每次点通知都压一个新 Activity。
+     */
     private fun openTail(context: Context): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(EXTRA_OPEN_TAIL, true)
+            putExtra(EXTRA_OPEN_TAIL_RESULT, true)
         }
         return PendingIntent.getActivity(
             context,
@@ -126,8 +130,11 @@ object TailNotifier {
         )
     }
 
-    /** 通知点开的附加参数，`MainActivity` 用它切到「尾盘」页。 */
+    /** 通知点开的附加参数，`MainActivity` 用它切到「管理中心 → 策略」。 */
     const val EXTRA_OPEN_TAIL = "open_tail"
+
+    /** 通知点开的附加参数，`MainActivity` 用它让策略页直接弹尾盘结果。 */
+    const val EXTRA_OPEN_TAIL_RESULT = "open_tail_result"
 
     /** 供界面「通知是否可用」提示用。 */
     fun enabled(context: Context): Boolean = NotificationManagerCompat.from(context).areNotificationsEnabled()

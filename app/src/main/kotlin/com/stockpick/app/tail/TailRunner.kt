@@ -2,11 +2,11 @@ package com.stockpick.app.tail
 
 import com.stockpick.core.common.AppError
 import com.stockpick.core.common.Outcome
-import com.stockpick.domain.manage.model.ManageDefaults
 import com.stockpick.domain.manage.model.ManageSnapshot
 import com.stockpick.domain.manage.model.PoolKind
 import com.stockpick.domain.manage.model.StockPool
 import com.stockpick.domain.manage.model.StrategyCategory
+import com.stockpick.domain.manage.model.tailScopePools
 import com.stockpick.domain.manage.repository.ManageRepository
 import com.stockpick.domain.market.model.StockProfile
 import com.stockpick.domain.market.spi.IntradaySource
@@ -53,7 +53,7 @@ class TailRunner(
     suspend fun pools(): List<StockPool> = repository.state.value.pools
 
     /**
-     * 扫一遍。[poolId] 为 [TailConfig.ALL_POOLS] 时合并「参与尾盘」的自建池（去重），否则按池 id 取。
+     * 扫一遍。[poolId] 为 [TailConfig.ALL_POOLS] 时合并全部自建池（去重），否则按池 id 取。
      * [limit] 为 0 表示整池；为避免 14:30 之后一次打出去几百个分时请求，
      * 单次最多 [MAX_SYMBOLS] 只，超出部分在报告里说明。
      */
@@ -101,20 +101,10 @@ class TailRunner(
         )
     }
 
-    /** 池解析：虚拟「所有股票池」只合并参与尾盘的池，与策略管理的绑定口径一致。 */
+    /** 池解析：虚拟「所有股票池」= 全部自建池合并（口径见 [tailScopePools]），否则按池 id 取。 */
     fun resolvePool(snapshot: ManageSnapshot, poolId: String): StockPool? {
-        if (poolId == TailConfig.ALL_POOLS) return mergedPool(tailPools(snapshot), snapshot)
+        if (poolId == TailConfig.ALL_POOLS) return mergedPool(tailScopePools(snapshot.pools))
         return snapshot.pools.firstOrNull { it.id == poolId }
-    }
-
-    /**
-     * 「所有股票池」范围下真正参与尾盘扫描的池：
-     * 绑了尾盘战法（`strategyIds` 含 `stg-tail`）的，或一条策略都没绑（跟随全局）的。
-     * 只绑了盘中五类的池说明用户给这个池排的是盘中口径，不该被 14:35 的尾盘扫描顺手带上。
-     */
-    fun tailPools(snapshot: ManageSnapshot): List<StockPool> = snapshot.pools.filter {
-        it.kind == PoolKind.CUSTOM &&
-            (it.strategyIds.isEmpty() || ManageDefaults.STRATEGY_TAIL in it.strategyIds)
     }
 
     /** 尾盘战法总开关：读策略条目；老档还没有该条目时按启用处理，升级前后行为一致。 */
@@ -122,22 +112,14 @@ class TailRunner(
         snapshot.strategies.firstOrNull { it.category == StrategyCategory.TAIL }?.enabled ?: true
 
     /**
-     * 合并池：只取 `CUSTOM`，按出现顺序去重。
-     *
-     * 名字带上参与池数——「所有股票池」下若有池没绑尾盘，扫描范围会变小，
-     * 报告里必须看得出来，否则用户会以为少扫是数据丢了。
+     * 合并池：只取 `CUSTOM`，按出现顺序去重。名字固定「所有股票池」——
+     * M28 起范围就是全部自建池，不再出现「参与 x/y 个池」，绑定尾盘战法也不收窄范围。
      */
-    fun mergedPool(pools: List<StockPool>, snapshot: ManageSnapshot? = null): StockPool? {
+    fun mergedPool(pools: List<StockPool>): StockPool? {
         val custom = pools.filter { it.kind == PoolKind.CUSTOM }
         val symbols = custom.flatMap { it.symbols }.distinct()
         if (symbols.isEmpty()) return null
-        val total = snapshot?.pools?.count { it.kind == PoolKind.CUSTOM } ?: custom.size
-        val name = if (snapshot == null || total == custom.size) {
-            ALL_POOLS_NAME
-        } else {
-            "$ALL_POOLS_NAME（参与 ${custom.size}/${total} 个池）"
-        }
-        return StockPool(id = TailConfig.ALL_POOLS, name = name, kind = PoolKind.CUSTOM, symbols = symbols)
+        return StockPool(id = TailConfig.ALL_POOLS, name = ALL_POOLS_NAME, kind = PoolKind.CUSTOM, symbols = symbols)
     }
 
     /** 代码 → 名称：以本地清单为准，清单没有的用代码占位。 */

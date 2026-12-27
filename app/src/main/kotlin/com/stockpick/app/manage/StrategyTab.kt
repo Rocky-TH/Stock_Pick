@@ -35,10 +35,17 @@ import com.stockpick.domain.manage.model.StrategyParamSchema
  * 五类之后单列「尾盘战法」：它是独立战法（自带扫描与次日处置窗口），
  * 不参与五类合并，但作为一条策略条目出现在这里——可启用/停用、可被股票池绑定、
  * 可立即扫描并查看逐票结论，与选股页共用同一份落盘结果。
+ *
+ * [openTailResults] 为 true 时（通知点开）进入本页直接弹尾盘结果，弹完调 [onTailResultsShown] 清标记。
  */
-@Suppress("LongMethod") // 同类组合清单：五类分组 + 尾盘分组 + 三个弹窗入口
+@Suppress("LongMethod", "LongParameterList") // 五类分组 + 尾盘分组 + 三个弹窗入口；尾盘结果的直达标记与其消费回调是通知链路的两个入参
 @Composable
-fun StrategyTab(ctx: ManagerContext, snapshot: ManageSnapshot) {
+fun StrategyTab(
+    ctx: ManagerContext,
+    snapshot: ManageSnapshot,
+    openTailResults: Boolean = false,
+    onTailResultsShown: () -> Unit = {},
+) {
     val scope = rememberCoroutineScope()
     var adding by remember { mutableStateOf<StrategyCategory?>(null) }
     var editing by remember { mutableStateOf<StrategyItem?>(null) }
@@ -52,7 +59,8 @@ fun StrategyTab(ctx: ManagerContext, snapshot: ManageSnapshot) {
         SectionHeader(
             "策略管理",
             "五类按顺序参与运行：选股 → 条件筛选 → 打分排序（含买入/卖出信号）；改完重跑即生效。" +
-                "尾盘战法单列在最后：可启用/停用、可被股票池绑定，参数与定时在卡片里配。",
+                "尾盘战法单列在最后：可启用/停用、可被股票池绑定（绑定只做标记，不缩小扫描范围），" +
+                "参数与定时在卡片里配。",
         )
         StrategyCategory.entries.filter { it.inCombined }.forEach { category ->
             val items = snapshot.strategies.filter { it.category == category }
@@ -76,6 +84,8 @@ fun StrategyTab(ctx: ManagerContext, snapshot: ManageSnapshot) {
                 val id = tailItem?.id ?: ManageDefaults.STRATEGY_TAIL
                 ctx.run(scope) { ctx.repository.setStrategyEnabled(id, enabled) }
             },
+            openResults = openTailResults,
+            onResultsOpened = onTailResultsShown,
         )
     }
 

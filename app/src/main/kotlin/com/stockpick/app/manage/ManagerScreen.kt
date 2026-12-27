@@ -46,11 +46,18 @@ private const val TAB_UNDERLINE_WIDTH = 20
 private const val TAB_UNDERLINE_HEIGHT = 2
 private const val THIN_DIVIDER = 0.5
 
-/** 管理页的入参：依赖、默认页签与返回回调。尾盘战法在策略页里自带扫描与结果弹窗，不再跨页跳转。 */
+/**
+ * 管理页的入参：依赖、默认页签与返回回调。尾盘战法在策略页里自带扫描与结果弹窗，不再跨页跳转。
+ *
+ * [openTailResults] 是通知点开的直达标记：进页面就直接弹「尾盘扫描结果」，
+ * 弹窗打开后调 [onTailResultsShown] 把标记清零，免得切页签又弹一次。
+ */
 class ManagerRoute(
     val ctx: ManagerContext,
     val initialTab: ManageTab,
     val onBack: () -> Unit,
+    val openTailResults: Boolean = false,
+    val onTailResultsShown: () -> Unit = {},
 )
 
 /** 管理中心：同花顺式外壳（返回 + 标题 + 下划线页签），三块配置在一个页面内切换，写完立即同步给路由。 */
@@ -105,7 +112,12 @@ fun ManagerScreen(route: ManagerRoute, modifier: Modifier = Modifier) {
                 when (tab) {
                     ManageTab.SOURCE -> SourceTab(bound, snapshot)
                     ManageTab.POOL -> PoolTab(bound, snapshot, scope)
-                    ManageTab.STRATEGY -> StrategyTab(bound, snapshot)
+                    ManageTab.STRATEGY -> StrategyTab(
+                        ctx = bound,
+                        snapshot = snapshot,
+                        openTailResults = route.openTailResults,
+                        onTailResultsShown = route.onTailResultsShown,
+                    )
                     ManageTab.CACHE -> CacheTab(bound)
                 }
             }

@@ -71,8 +71,8 @@ internal class TailScreenModel(
     fun scan(offline: Boolean) = scanIn(config.poolId, offline)
 
     /**
-     * 按指定范围跑一次。范围来自配置（定时范围 chip），「所有股票池」会按股票池绑定过滤：
-     * 绑了尾盘战法或没绑定任何策略的池才参与，只绑了盘中五类的池不会被顺手带上。
+     * 按指定范围跑一次。范围来自配置（定时范围 chip）：
+     * 「所有股票池」= 全部自建池合并（M28 起不再按绑定过滤），单池 id 则只扫那一个池。
      */
     fun scanIn(poolId: String, offline: Boolean) {
         if (running) return

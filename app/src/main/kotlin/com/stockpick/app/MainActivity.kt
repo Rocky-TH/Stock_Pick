@@ -129,9 +129,13 @@ class MainActivity : ComponentActivity() {
     /** 通知点开尾盘结果的标记：onCreate 与 onNewIntent 都会置位，Compose 里消费后清零。 */
     private val openTail = mutableStateOf(false)
 
+    /** 通知点开时是否直接弹「尾盘扫描结果」弹窗（M28 起默认直达，不再落在页面上让用户点）。 */
+    private val openTailResult = mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         openTail.value = intent?.getBooleanExtra(TailNotifier.EXTRA_OPEN_TAIL, false) == true
+        openTailResult.value = intent?.getBooleanExtra(TailNotifier.EXTRA_OPEN_TAIL_RESULT, false) == true
         val debug = BuildConfig.DEBUG
         setContent {
             StockPickTheme {
@@ -144,6 +148,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.getBooleanExtra(TailNotifier.EXTRA_OPEN_TAIL, false)) openTail.value = true
+        if (intent.getBooleanExtra(TailNotifier.EXTRA_OPEN_TAIL_RESULT, false)) openTailResult.value = true
     }
 
     /** 同花顺式外壳：顶部指数条 + 内容区 + 底部 tab；管理页与自检页作为整页覆盖弹出。 */
@@ -239,6 +244,9 @@ class MainActivity : ComponentActivity() {
                             ctx = ctx,
                             initialTab = managerTab ?: ManageTab.SOURCE,
                             onBack = { managerTab = null },
+                            openTailResults = openTailResult.value,
+                            // 弹窗一开就把标记清掉：切页签回来不会再弹第二次
+                            onTailResultsShown = { openTailResult.value = false },
                         ),
                         modifier = Modifier.fillMaxSize(),
                     )
