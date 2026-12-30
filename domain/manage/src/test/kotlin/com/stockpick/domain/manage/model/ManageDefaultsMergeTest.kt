@@ -14,10 +14,10 @@ class ManageDefaultsMergeTest {
     )
 
     @Test
-    fun `merge 补齐十一个内置策略且不预置股票池`() {
+    fun `merge 补齐十九个内置策略且不预置股票池`() {
         val merged = ManageDefaults.merge(emptySnapshot())
-        // M27：五类示例 10 条 + 尾盘战法 1 条（独立战法条目）
-        assertEquals(11, merged.strategies.size)
+        // M27：五类示例 10 条 + 尾盘战法 1 条；M35：四只票各一条选股 + 一条卖出，共 8 条个股专属
+        assertEquals(19, merged.strategies.size)
         assertTrue(merged.pools.isEmpty())
         // 条件筛选出厂默认关闭：不能一装好就悄悄把票筛没
         assertTrue(merged.strategies.none { it.category == StrategyCategory.FILTER && it.enabled })

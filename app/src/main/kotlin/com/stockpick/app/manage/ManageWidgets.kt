@@ -44,6 +44,7 @@ import com.stockpick.domain.manage.model.PoolKind
 import com.stockpick.domain.manage.model.ParamField
 import com.stockpick.domain.manage.model.StrategyCategory
 import com.stockpick.domain.manage.model.StrategyItem
+import com.stockpick.domain.manage.model.StrategyScope
 import com.stockpick.domain.manage.model.StrategyParamSchema
 
 /** 单行/多行文本弹窗的入参：标题、初始值、占位提示、是否多行。 */
@@ -94,8 +95,17 @@ fun ConfirmDialog(
     )
 }
 
-/** 策略草稿：名称 + 参数键值。 */
-data class StrategyDraft(val name: String, val params: Map<String, String>)
+/**
+ * 策略草稿：名称 + 参数键值 + 适用股票。
+ *
+ * [symbols] 为空表示对所有股票生效（原行为）；非空表示只对这几只票生效，
+ * 同类里的全局策略对这这几只票让位——这是「不同股票用不同策略/参数」的入口。
+ */
+data class StrategyDraft(
+    val name: String,
+    val params: Map<String, String>,
+    val symbols: List<String> = emptyList(),
+)
 
 /**
  * 策略编辑弹窗：名称 + 每个参数一个输入框 +（自定义策略）底部删除入口。
@@ -119,7 +129,7 @@ fun StrategyDialog(
     onDelete: (() -> Unit)? = null,
 ) {
     val form = remember(category, draft) {
-        StrategyFormState(draft.name, StrategyParamSchema.rows(category, draft.params))
+        StrategyFormState(draft.name, StrategyParamSchema.rows(category, draft.params), draft.symbols)
     }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -128,7 +138,13 @@ fun StrategyDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    onConfirm(StrategyDraft(form.name, StrategyParamSchema.collect(form.rows, form.values)))
+                    onConfirm(
+                        StrategyDraft(
+                            name = form.name,
+                            params = StrategyParamSchema.collect(form.rows, form.values),
+                            symbols = parseSymbols(form.symbols),
+                        ),
+                    )
                 },
             ) { Text("保存") }
         },
@@ -143,8 +159,15 @@ fun StrategyDialog(
  * 保存时按清单顺序一次性收集，不会因为某个框被清空就丢掉这个键的结构。
  */
 @Stable
-private class StrategyFormState(initialName: String, val rows: List<Pair<ParamField, String>>) {
+private class StrategyFormState(
+    initialName: String,
+    val rows: List<Pair<ParamField, String>>,
+    initialSymbols: List<String> = emptyList(),
+) {
     var name by mutableStateOf(initialName)
+
+    /** 适用股票：逗号分隔的自由文本，保存时再规范化。 */
+    var symbols by mutableStateOf(initialSymbols.joinToString(","))
 
     val values: MutableMap<String, String> = mutableStateMapOf<String, String>().apply {
         rows.forEach { (field, value) -> put(field.key, value) }
@@ -162,6 +185,7 @@ private fun StrategyForm(form: StrategyFormState, hint: String?, onDelete: (() -
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
+        ScopeField(form)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -185,6 +209,20 @@ private fun StrategyForm(form: StrategyFormState, hint: String?, onDelete: (() -
             )
         }
     }
+}
+
+/** 适用股票输入框：留空即对所有股票生效，填了就只对这几只票生效。 */
+@Composable
+private fun ScopeField(form: StrategyFormState) {
+    OutlinedTextField(
+        value = form.symbols,
+        onValueChange = { form.symbols = it },
+        label = { Text("适用股票（留空 = 全部）") },
+        placeholder = { Text("如 002281.SZ,600498.SH") },
+        singleLine = true,
+        textStyle = TextStyle(fontSize = 13.sp),
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 /** 一行参数：左侧「键(单位) + 灰字说明」，右侧单行输入框。 */
@@ -214,6 +252,25 @@ private fun ParamRow(field: ParamField, value: String, onChange: (String) -> Uni
 
 /** 股票池草稿：名称 + 类型 + 代码文本（新建一律是自选池，代码可留空后续搜索添加）。 */
 data class PoolDraft(val name: String, val kind: PoolKind, val symbols: String)
+
+/**
+ * 把「002281.SZ, 600498.SH」这类输入拆成代码清单。
+ *
+ * 半角/全角逗号、分号、空格都当分隔符——手机上输入法随时会切换标点，
+ * 因为一个全角逗号就把整串当无效输入太苛刻。校验（6 位 + 后缀）留给仓库，
+ * 界面这层只负责切开。
+ */
+internal fun parseSymbols(raw: String): List<String> = raw
+    .split(',', '，', ';', '；', ' ', '\n')
+    .map { it.trim().uppercase() }
+    .filter { it.isNotEmpty() }
+    .distinct()
+
+/** 卡片上的适用范围说明：「适用 002281.SZ · 同类全局对它让位」。文案规则在 domain，界面只补后半句。 */
+internal fun StrategyItem.scopeText(): String {
+    val scope = StrategyScope.scopeText(this)
+    return if (scope.isEmpty()) "" else "$scope · 同类全局对它让位"
+}
 
 @Suppress("LongParameterList") // 同上：标题、草稿、确认/取消
 @Composable
@@ -286,24 +343,47 @@ fun StrategyCard(item: StrategyItem, actions: StrategyActions) {
                 .padding(start = 12.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = item.name + if (item.builtIn) " · 内置" else "",
-                color = StockColors.Text,
-                fontSize = ROW_TITLE_FONT.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable { actions.onEdit(item) }
-                    .padding(vertical = 12.dp),
-            )
+            StrategyTitle(item, actions, Modifier.weight(1f))
             Text(
                 text = if (item.enabled) "启用" else "停用",
                 color = if (item.enabled) StockColors.Accent else StockColors.SubText,
                 fontSize = MGT_NOTE_FONT.sp,
             )
             StrategySwitch(item.enabled) { actions.onToggle(item, it) }
+        }
+    }
+}
+
+/**
+ * 卡片左侧的名称区：策略名（带「内置」标记）+ 可选的适用范围灰字。
+ *
+ * 适用范围只有个股专属策略才有；普通策略仍然一行显示，不凭空多出一行。
+ */
+@Composable
+private fun StrategyTitle(item: StrategyItem, actions: StrategyActions, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .clickable { actions.onEdit(item) }
+            .padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = item.name + if (item.builtIn) " · 内置" else "",
+            color = StockColors.Text,
+            fontSize = ROW_TITLE_FONT.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        val scope = item.scopeText()
+        if (scope.isNotEmpty()) {
+            Text(
+                text = scope,
+                color = StockColors.SubText,
+                fontSize = MGT_NOTE_FONT.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

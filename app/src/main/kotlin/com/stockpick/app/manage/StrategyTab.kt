@@ -96,7 +96,9 @@ fun StrategyTab(
             draft = StrategyDraft("", StrategyParamSchema.defaults(category)),
             onConfirm = { draft ->
                 adding = null
-                ctx.run(scope) { ctx.repository.createStrategy(category, draft.name, draft.params) }
+                ctx.run(scope) {
+                    ctx.repository.createStrategy(category, draft.name, draft.params, draft.symbols)
+                }
             },
             onDismiss = { adding = null },
             hint = category.hint(),
@@ -106,10 +108,12 @@ fun StrategyTab(
         StrategyDialog(
             title = "编辑${item.category.label}",
             category = item.category,
-            draft = StrategyDraft(item.name, item.params),
+            draft = StrategyDraft(item.name, item.params, item.symbols),
             onConfirm = { draft ->
                 editing = null
-                ctx.run(scope) { ctx.repository.updateStrategy(item.id, draft.name, draft.params) }
+                ctx.run(scope) {
+                    ctx.repository.updateStrategy(item.id, draft.name, draft.params, draft.symbols)
+                }
             },
             onDismiss = { editing = null },
             hint = item.category.hint(),

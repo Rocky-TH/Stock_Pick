@@ -18,7 +18,7 @@ class ManageRepositorySourceTest {
         val loaded = repo.load()
         assertTrue(loaded is Outcome.Success)
         assertEquals(0, repo.state.value.pools.size)
-        assertEquals(11, repo.state.value.strategies.size)
+        assertEquals(19, repo.state.value.strategies.size)
         assertEquals(SourceMode.AUTO, repo.state.value.source.mode)
     }
 

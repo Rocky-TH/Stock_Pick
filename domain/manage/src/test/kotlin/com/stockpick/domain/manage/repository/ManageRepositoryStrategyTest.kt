@@ -19,6 +19,7 @@ class ManageRepositoryStrategyTest {
         assertEquals(StrategyCategory.entries.sorted(), categories)
         // M10 起短线四件套是出厂启用项，条件筛选仍默认关闭；M27 追加尾盘战法这条独立战法
         val enabled = repo.state.value.strategies.filter { it.enabled }
+        // M35 追加光迅科技的个股专属选股 + 卖出两条（四只票里只有它样本外仍为正）
         assertEquals(
             listOf(
                 ManageDefaults.STRATEGY_PICK_BREAKOUT,
@@ -26,11 +27,16 @@ class ManageRepositoryStrategyTest {
                 ManageDefaults.STRATEGY_BUY_BREAKOUT,
                 ManageDefaults.STRATEGY_SELL_QUICK,
                 ManageDefaults.STRATEGY_TAIL,
+                ManageDefaults.STRATEGY_PICK_MODE_GX,
+                ManageDefaults.STRATEGY_SELL_MODE_GX,
             ).sorted(),
             enabled.map { it.id }.sorted(),
         )
-        // 每个类别最多一条启用，避免引擎取第一条的歧义
-        assertEquals(enabled.size, enabled.map { it.category }.distinct().size)
+        // 每个类别最多一条「全局」启用，避免引擎取第一条的歧义；个股专属按代码另行解析
+        val global = enabled.filter { it.symbols.isEmpty() }
+        assertEquals(global.size, global.map { it.category }.distinct().size)
+        // 专属策略必须带代码，否则会和全局策略抢同一个类别
+        assertTrue(enabled.filter { it.symbols.isNotEmpty() }.all { it.symbols.size == 1 })
     }
 
     @Test
@@ -96,6 +102,6 @@ class ManageRepositoryStrategyTest {
         val repo = repository(store)
         repo.load()
         assertEquals(0, repo.state.value.pools.count { it.builtIn })
-        assertEquals(11, repo.state.value.strategies.count { it.builtIn })
+        assertEquals(19, repo.state.value.strategies.count { it.builtIn })
     }
 }

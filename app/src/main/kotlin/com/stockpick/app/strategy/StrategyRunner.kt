@@ -13,6 +13,7 @@ import com.stockpick.domain.market.spi.UniverseScope
 import com.stockpick.domain.strategy.engine.HintEvaluator
 import com.stockpick.domain.strategy.engine.StrategyEngine
 import com.stockpick.domain.strategy.model.CacheStats
+import com.stockpick.domain.strategy.model.IndexFacts
 import com.stockpick.domain.strategy.model.DailyBar
 import com.stockpick.domain.strategy.model.KlineSeries
 import com.stockpick.domain.strategy.model.MarketRegime
@@ -91,9 +92,12 @@ class StrategyRunner(
         val counter = AtomicInteger(0)
         val results = mutableListOf<StrategyResult>()
         val groups = mutableListOf<RunGroup>()
+        // 指数快照只取一次：个股模式策略的「环境档」条件与结果页的大盘环境行共用同一份日线
+        val regime = regimeOf(offline)
+        val index = regime?.indexFacts()
         for (batch in batches) {
-            val facts = factsOf(batch.entries.map { it.symbol }, batch.rules)
-            val ctx = AnalyzeContext(batch.rules, costs, facts, batch.specs, tally)
+            val facts = factsOf(batch.entries.map { it.symbol }, batch.rules, batch.hasScoped)
+            val ctx = AnalyzeContext(batch, batch.rules, costs, facts, batch.specs, tally, index)
             val part = analyzeAll(batch.entries, ctx, offline, total, counter, onProgress)
             results += part
             groups += batch.reportOf(part)
@@ -101,7 +105,7 @@ class StrategyRunner(
         val after = flushStats()
         return Outcome.Success(
             RunReport(
-                regime = regimeOf(offline),
+                regime = regime,
                 results = StrategyEngine.rank(results).stripStrategyBars(),
                 analyzed = total,
                 failed = tally.count(),
@@ -255,9 +259,13 @@ class StrategyRunner(
         val named = KlineSeries(entry.symbol, entry.name.ifBlank { series.name }, series.bars)
         val facts = ctx.facts[entry.symbol] ?: QuoteFacts()
         val cost = ctx.costs[entry.symbol]
-        return when (val evaluated = StrategyEngine.evaluate(named, ctx.rules, cost, facts)) {
+        // 个股专属策略在这里生效：这只票若命中某条专属策略，就换用它那套规则与提示清单，
+        // 编译结果按代码缓存在本批上下文里，一只只算一次。
+        val rules = ctx.rulesOf(entry.symbol)
+        val specs = ctx.specsOf(entry.symbol)
+        return when (val evaluated = StrategyEngine.evaluate(named, rules, cost, facts, ctx.index)) {
             is Outcome.Success -> evaluated.data.copy(
-                hints = HintEvaluator.build(named, ctx.specs, cost, facts),
+                hints = HintEvaluator.build(named, specs, cost, facts, ctx.index),
             )
             is Outcome.Failure -> ctx.fail(evaluated.error)
         }
@@ -269,10 +277,15 @@ class StrategyRunner(
      * 读库失败（库损坏、代码非法）不让整批报废：缺失按 [QuoteFacts] 的空值处理，
      * 由过滤器给出「换手率缺失」之类的理由，用户能看见是数据问题而不是策略问题。
      */
-    private suspend fun factsOf(codes: List<String>, rules: StrategyRules): Map<String, QuoteFacts> {
+    private suspend fun factsOf(
+        codes: List<String>,
+        rules: StrategyRules,
+        scoped: Boolean = false,
+    ): Map<String, QuoteFacts> {
         val filter = rules.filter
         val source = profiles ?: return emptyMap()
-        if (!filter.enabled || !filter.quoteCondition) return emptyMap()
+        // 有专属策略时也可能用到换手率/PE/PB（专属那条的筛选条件），一并读库；读库不联网，代价很小
+        if (!scoped && (!filter.enabled || !filter.quoteCondition)) return emptyMap()
         val cached = runCatching { source.cached(codes) }.getOrNull().orEmpty()
         return cached.mapValues { (_, profile) ->
             QuoteFacts(turnoverRate = profile.turnoverRate, pe = profile.pe, pb = profile.pb)
@@ -318,6 +331,8 @@ class StrategyRunner(
 
     /** 一批运行的共享状态：规则 + 持仓成本 + 档案字段 + 逐条策略 + 失败汇总。 */
     private class AnalyzeContext(
+        /** 本批的池与策略清单：只有带专属策略的股票才会被单独改写规则。 */
+        val batch: PoolBatch,
         val rules: StrategyRules,
         val costs: Map<String, Double>,
         val facts: Map<String, QuoteFacts> = emptyMap(),
@@ -325,7 +340,17 @@ class StrategyRunner(
         val specs: List<RuleSpec> = emptyList(),
         /** 失败汇总跨池共用：多池分批跑时，"这一轮坏了多少只"仍是一个总数。 */
         val tally: FailureTally = FailureTally(),
+        /** 大盘当日快照：个股模式的「环境档」条件用；null 表示指数没取到。 */
+        val index: IndexFacts? = null,
+        private val compiled: ConcurrentHashMap<String, StrategyRules> = ConcurrentHashMap(),
     ) {
+        /** 逐只规则：专属策略替换同类全局，编译一次缓存一次。 */
+        fun rulesOf(symbol: String): StrategyRules =
+            if (symbol !in batch.scopedSymbols) rules else compiled.computeIfAbsent(symbol) { batch.rulesFor(it) }
+
+        fun specsOf(symbol: String): List<RuleSpec> =
+            if (symbol !in batch.scopedSymbols) specs else batch.specsFor(symbol)
+
         fun fail(error: AppError): StrategyResult? = tally.fail(error)
     }
 

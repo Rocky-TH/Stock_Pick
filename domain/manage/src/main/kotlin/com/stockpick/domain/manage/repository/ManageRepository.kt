@@ -211,29 +211,56 @@ class ManageRepository(
         Outcome.Success(current.copy(pools = updated))
     }
 
+    /** 新建策略。[symbols] 为适用股票代码（空＝对所有股票生效）。 */
+    @Suppress("LongParameterList") // 类别、名称、参数、适用范围四件事各自独立，压缩成一个对象反而要多定义一个类
     suspend fun createStrategy(
         category: StrategyCategory,
         name: String,
         params: Map<String, String>,
+        symbols: List<String> = emptyList(),
     ): Outcome<ManageSnapshot> = commit { current ->
         val cleanName = checkedName(name) ?: return@commit invalid("name", "策略名称需为 1~${StrategyItem.NAME_LIMIT} 字")
         if (current.strategies.any { it.category == category && it.name == cleanName }) {
             return@commit invalid("name", "同类策略名称重复")
         }
-        val item = StrategyItem(id = newId("stg"), category = category, name = cleanName, params = cleanParams(params))
+        val item = StrategyItem(
+            id = newId("stg"),
+            category = category,
+            name = cleanName,
+            params = cleanParams(params),
+            symbols = cleanSymbols(symbols),
+        )
         Outcome.Success(current.copy(strategies = current.strategies + item))
     }
 
+    @Suppress("LongParameterList") // id + 名称 + 参数 + 适用范围：与 createStrategy 对称的四件事
     suspend fun updateStrategy(
         strategyId: String,
         name: String,
         params: Map<String, String>,
+        symbols: List<String> = emptyList(),
     ): Outcome<ManageSnapshot> = commit { current ->
         val target = current.strategies.firstOrNull { it.id == strategyId } ?: return@commit missing(strategyId)
         val cleanName = checkedName(name) ?: return@commit invalid("name", "策略名称需为 1~${StrategyItem.NAME_LIMIT} 字")
-        val updated = target.copy(name = cleanName, params = cleanParams(params))
+        val updated = target.copy(
+            name = cleanName,
+            params = cleanParams(params),
+            symbols = cleanSymbols(symbols),
+        )
         Outcome.Success(current.copy(strategies = current.strategies.map { if (it.id == strategyId) updated else it }))
     }
+
+    /**
+     * 适用股票规范化：去空白、去重、统一 `600000.SH` 形式，最多 [MAX_SCOPE] 只。
+     *
+     * 只做形状校验（6 位数字 + 交易所后缀）：股票池里的代码本来就是这个形状，
+     * 用户手填时最常见的错是漏了后缀或多打了空格，纠正比拒绝更好用。
+     */
+    private fun cleanSymbols(symbols: List<String>): List<String> = symbols
+        .map { it.trim().uppercase() }
+        .filter { SYMBOL_PATTERN.matches(it) }
+        .distinct()
+        .take(MAX_SCOPE)
 
     suspend fun setStrategyEnabled(strategyId: String, enabled: Boolean): Outcome<ManageSnapshot> = commit { current ->
         val target = current.strategies.firstOrNull { it.id == strategyId } ?: return@commit missing(strategyId)
@@ -321,6 +348,12 @@ class ManageRepository(
 
         /** 全 A 约 5565 只，留一倍余量；防止误操作把几万条代码写进 manage.json。 */
         const val POOL_SYMBOL_LIMIT = 12_000
+
+        /** 一条策略最多圈几只票：个股模式策略本来就是「一两只」，200 只已经很宽松。 */
+        const val MAX_SCOPE = 200
+
+        /** 适用股票的形状：6 位数字 + 沪深京交易所后缀。 */
+        val SYMBOL_PATTERN = Regex("^\\d{6}\\.(SH|SZ|BJ)$")
         val BUILTIN_SOURCE_IDS = setOf("tencent", "eastmoney", "sina", "xueqiu")
         val RESERVED_SOURCE_IDS: Set<String> = BUILTIN_SOURCE_IDS
     }

@@ -31,6 +31,14 @@ data class PickRules(
     val maxUpStreak: Int = 0,
     /** 当日振幅上限（%），null 表示不限：振幅 10% 以上的突破当天已经消耗掉大部分空间。 */
     val maxRangePct: Double? = null,
+    /** 近 5 日累计涨幅下限（%），null 表示不限；个股模式用（如招行「5 日涨 1~3.6%」）。 */
+    val change5MinPct: Double? = null,
+    /** 近 5 日累计涨幅上限（%）。 */
+    val change5MaxPct: Double? = null,
+    /** 大盘（沪深300）收盘距其 MA20 的幅度下限（%），null 表示不限；个股模式的「环境档」。 */
+    val indexMa20DistMinPct: Double? = null,
+    /** 大盘当日涨跌幅下限（%），null 表示不限。 */
+    val indexChangeMinPct: Double? = null,
 )
 
 /** 打分权重：四因子之外可再加「突破强度」与「量能爆发」两维，权重为 0 时不参与。 */
@@ -82,6 +90,15 @@ data class SellRules(
     val takeProfitPct: Double = 15.0,
     val holdingDays: Int = 20,
     val breakMaDays: Int = 0,
+)
+
+/** 大盘当日快照：个股模式的「环境档」条件用它，取不到时为 null（条件按缺失处理）。 */
+data class IndexFacts(
+    val name: String = "沪深300",
+    /** 指数当日涨跌幅（%）。 */
+    val changePct: Double = 0.0,
+    /** 指数收盘距其 MA20 的幅度（%）。 */
+    val ma20DistPct: Double = 0.0,
 )
 
 /** 一次策略运行使用的四条规则，全部来自管理页当前启用状态。 */

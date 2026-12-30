@@ -98,6 +98,100 @@ object ManageDefaults {
         "量能" to "0",
     )
 
+    /**
+     * M35：四只票的「模式策略」id。
+     *
+     * 这八条是**个股专属**（[StrategyItem.symbols] 写死一只票）：选股四条 + 卖出四条，
+     * 参数来自 `tests/backtest/out/m35_pattern_{robust,gate}.md` 的模式识别结果。
+     * 出厂只启用「样本外仍然为正」的光迅；另外三只留条目、默认停用，原因写在下表注释里，
+     * 用户想要时可一键启用（参数已经填好，不用自己回测一遍）。
+     */
+    const val STRATEGY_PICK_MODE_GX = "stg-pick-mode-002281"
+    const val STRATEGY_SELL_MODE_GX = "stg-sell-mode-002281"
+    const val STRATEGY_PICK_MODE_FH = "stg-pick-mode-600498"
+    const val STRATEGY_SELL_MODE_FH = "stg-sell-mode-600498"
+    const val STRATEGY_PICK_MODE_ZSYH = "stg-pick-mode-600036"
+    const val STRATEGY_SELL_MODE_ZSYH = "stg-sell-mode-600036"
+    const val STRATEGY_PICK_MODE_DKWA = "stg-pick-mode-002268"
+    const val STRATEGY_SELL_MODE_DKWA = "stg-sell-mode-002268"
+
+    /**
+     * 光迅科技 002281.SZ：模式＝沪深300 距 MA20 > 2.33%（大盘强势档）。
+     *
+     * 复核（含「站上 MA20 + MA5>MA20」本体、止盈 5.5/止损 6/持 4 日、扣 0.25%）：
+     * 2021-12~2023-12 52 笔 76.9% / +1.99%；2024 44 笔 70.5% / +1.79%；
+     * 2025-01~2026-12 56 笔 64.3% / +0.87%、≥5% 64%。三段全正，是四只里唯一敢默认启用的。
+     */
+    val MODE_PICK_GX_PARAMS: Map<String, String> = linkedMapOf(
+        "突破天数" to "0",
+        "突破幅度" to "0%",
+        "量能倍数" to "0",
+        "涨幅下限" to "0",
+        "收盘分位" to "0",
+        "连涨上限" to "0",
+        "大盘距MA20下限" to "2.33",
+    )
+
+    /**
+     * 烽火通信 600498.SH：模式＝距 MA20 > 6.13% 且当日涨幅 ≤ 1.17%（已经启动、但当天没冲过头）。
+     *
+     * 复核：A 27 笔 70.4% / +1.78%；B 22 笔 68.2% / +1.71%；C 54 笔 57.4% / **-0.29%**。
+     * 近两年均值转负（赢多但输的那几笔更深），出厂停用，标注「近两年边际转负」。
+     */
+    val MODE_PICK_FH_PARAMS: Map<String, String> = linkedMapOf(
+        "突破天数" to "0",
+        "突破幅度" to "0%",
+        "量能倍数" to "0",
+        "涨幅上限" to "1.17",
+        "收盘分位" to "0",
+        "距MA20下限" to "6.13",
+        "连涨上限" to "0",
+    )
+
+    /**
+     * 招商银行 600036.SH：模式＝量比 0.91~1.01 缩量、当日涨幅 -1.48%~0.34%（横盘微跌、没人抢）。
+     *
+     * 复核：A 11 笔 63.6% / +1.80%；B 9 笔 66.7% / +1.15%；C 20 笔 60.0% / +0.66%、≥5% 仅 10%。
+     * 三段都为正但样本薄、单笔薄，出厂停用，标注「弱正」。
+     */
+    val MODE_PICK_ZSYH_PARAMS: Map<String, String> = linkedMapOf(
+        "突破天数" to "0",
+        "突破幅度" to "0%",
+        "量能倍数" to "0.91",
+        "量能上限" to "1.01",
+        "涨幅下限" to "-1.48",
+        "涨幅上限" to "0.34",
+        "收盘分位" to "0",
+        "连涨上限" to "0",
+    )
+
+    /**
+     * 电科网安 002268.SZ：模式＝沪深300 距 MA20 > 2.33% 且当日涨幅 ≤ 0.53%、距 MA20 > -4.12%。
+     *
+     * 复核：A 20 笔 80.0% / +2.62%；B 18 笔 77.8% / +1.99%；C 18 笔 33.3% / **-2.29%**。
+     * 这是本轮最有价值的一条**反例**：与光迅共用同一套「大盘强」条件，前两年一模一样地赚，
+     * 第三年直接失效——说明「市场状态型」模式不是个股 alpha，换只票就能翻脸。
+     * 条目保留、出厂停用，参数摆在这里供用户对照。
+     */
+    val MODE_PICK_DKWA_PARAMS: Map<String, String> = linkedMapOf(
+        "突破天数" to "0",
+        "突破幅度" to "0%",
+        "量能倍数" to "0",
+        "涨幅上限" to "0.53",
+        "收盘分位" to "0",
+        "距MA20下限" to "-4.12",
+        "连涨上限" to "0",
+        "大盘距MA20下限" to "2.33",
+    )
+
+    /** 个股模式配套卖出：止盈 5.5% / 止损 6% / 持 4 日（与回测口径完全一致）。 */
+    val MODE_SELL_PARAMS: Map<String, String> = linkedMapOf(
+        "止盈" to "+5.5%",
+        "止损" to "-6%",
+        "持仓天数" to "4",
+        "跌破均线" to "0",
+    )
+
     /** 出厂没有内置池：股票池全部由用户自建。 */
     fun pools(): List<StockPool> = emptyList()
 
@@ -186,6 +280,78 @@ object ManageDefaults {
             category = StrategyCategory.TAIL,
             name = "尾盘战法",
             builtIn = true,
+        ),
+        // M35 个股模式策略：symbols 非空即「只对这只票生效」，同类的全局策略对它让位。
+        // 出厂只开光迅（三段全正），其余三只留参数、默认停用。
+        StrategyItem(
+            id = STRATEGY_PICK_MODE_GX,
+            category = StrategyCategory.PICK,
+            name = "光迅科技·大盘强势",
+            params = MODE_PICK_GX_PARAMS,
+            builtIn = true,
+            symbols = listOf("002281.SZ"),
+        ),
+        StrategyItem(
+            id = STRATEGY_SELL_MODE_GX,
+            category = StrategyCategory.SELL,
+            name = "光迅科技·4日快打",
+            params = MODE_SELL_PARAMS,
+            builtIn = true,
+            symbols = listOf("002281.SZ"),
+        ),
+        StrategyItem(
+            id = STRATEGY_PICK_MODE_FH,
+            category = StrategyCategory.PICK,
+            name = "烽火通信·启动未过热",
+            params = MODE_PICK_FH_PARAMS,
+            enabled = false,
+            builtIn = true,
+            symbols = listOf("600498.SH"),
+        ),
+        StrategyItem(
+            id = STRATEGY_SELL_MODE_FH,
+            category = StrategyCategory.SELL,
+            name = "烽火通信·4日快打",
+            params = MODE_SELL_PARAMS,
+            enabled = false,
+            builtIn = true,
+            symbols = listOf("600498.SH"),
+        ),
+        StrategyItem(
+            id = STRATEGY_PICK_MODE_ZSYH,
+            category = StrategyCategory.PICK,
+            name = "招商银行·缩量横盘",
+            params = MODE_PICK_ZSYH_PARAMS,
+            enabled = false,
+            builtIn = true,
+            symbols = listOf("600036.SH"),
+        ),
+        StrategyItem(
+            id = STRATEGY_SELL_MODE_ZSYH,
+            category = StrategyCategory.SELL,
+            name = "招商银行·4日快打",
+            params = MODE_SELL_PARAMS,
+            enabled = false,
+            builtIn = true,
+            symbols = listOf("600036.SH"),
+        ),
+        StrategyItem(
+            id = STRATEGY_PICK_MODE_DKWA,
+            category = StrategyCategory.PICK,
+            name = "电科网安·大盘强势(样本外失效)",
+            params = MODE_PICK_DKWA_PARAMS,
+            enabled = false,
+            builtIn = true,
+            symbols = listOf("002268.SZ"),
+        ),
+        StrategyItem(
+            id = STRATEGY_SELL_MODE_DKWA,
+            category = StrategyCategory.SELL,
+            name = "电科网安·4日快打",
+            params = MODE_SELL_PARAMS,
+            enabled = false,
+            builtIn = true,
+            symbols = listOf("002268.SZ"),
         ),
     )
 

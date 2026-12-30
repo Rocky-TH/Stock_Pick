@@ -80,6 +80,29 @@ class JsonManageStoreTest {
     }
 
     @Test
+    fun `个股专属策略的适用范围能往返`() = runTest {
+        val store = store()
+        val scoped = StrategyItem(
+            id = "stg-scope01",
+            category = StrategyCategory.PICK,
+            name = "两只票专属",
+            symbols = listOf("002281.SZ", "600498.SH"),
+        )
+        val snapshot = sample().let { it.copy(strategies = it.strategies + scoped) }
+        store.save(snapshot)
+        val loaded = store.load()!!
+        assertEquals(listOf("002281.SZ", "600498.SH"), loaded.strategies.first { it.id == "stg-scope01" }.symbols)
+        // 出厂自带的个股模式策略同样要带得上适用范围，否则重启后它们会变成「对所有股票生效」
+        assertEquals(
+            listOf("002281.SZ"),
+            loaded.strategies.first { it.id == ManageDefaults.STRATEGY_PICK_MODE_GX }.symbols,
+        )
+        // 全局策略没有范围，不能凭空多出一个空列表之外的东西
+        val global = loaded.strategies.first { it.id == ManageDefaults.STRATEGY_PICK_BREAKOUT }
+        assertEquals(emptyList<String>(), global.symbols)
+    }
+
+    @Test
     fun `坏文件与版本不符都回退为 null 而不是抛出`() = runTest {
         val file = File(dir, JsonManageStore.FILE_NAME)
         file.writeText("{ not json")

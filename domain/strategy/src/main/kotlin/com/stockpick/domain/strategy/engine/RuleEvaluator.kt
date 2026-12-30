@@ -3,6 +3,7 @@ package com.stockpick.domain.strategy.engine
 import com.stockpick.domain.strategy.model.BuyMode
 import com.stockpick.domain.strategy.model.BuyRules
 import com.stockpick.domain.strategy.model.DailyBar
+import com.stockpick.domain.strategy.model.IndexFacts
 import com.stockpick.domain.strategy.model.PickRules
 import com.stockpick.domain.strategy.model.SellRules
 import com.stockpick.domain.strategy.model.SignalTag
@@ -23,6 +24,9 @@ object RuleEvaluator {
     private const val PERCENT = 100.0
     private const val MIN_SELL_BARS = 2
 
+    /** 5 日涨幅要跨 5 个交易日，至少 6 根；少了就退化为当日涨幅。 */
+    private const val CHANGE5_BARS = 6
+
     /**
      * 均线突破：收盘高于 N 日均线 `breakoutPct` 以上，且 5 日线在 N 日线上方（多头）。
      * 新高突破（`lookback > 0`）：收盘高于前 N 日最高价 `breakoutPct`%，再叠加可选过滤。
@@ -34,7 +38,8 @@ object RuleEvaluator {
         close: Double,
         changePct: Double,
         rules: PickRules,
-    ): Boolean = pickFailure(bars, metrics, close, changePct, rules) == null
+        index: IndexFacts? = null,
+    ): Boolean = pickFailure(bars, metrics, close, changePct, rules, index) == null
 
     /**
      * 与 [pickPassed] 同一套判定，但返回「第一条没满足的条件」而不是布尔值。
@@ -50,6 +55,7 @@ object RuleEvaluator {
         close: Double,
         changePct: Double,
         rules: PickRules,
+        index: IndexFacts? = null,
     ): String? {
         if (!rules.enabled) return "策略未启用"
         val volume = bars.last().volume.toDouble()
@@ -75,6 +81,8 @@ object RuleEvaluator {
             if (streak > rules.maxUpStreak) return "连涨 $streak 日 > ${rules.maxUpStreak} 日"
         }
         rangeFailure(bars, rules.maxRangePct)?.let { return it }
+        change5Failure(bars, rules, changePct)?.let { return it }
+        indexFailure(index, rules)?.let { return it }
         return breakoutFailure(metrics, close, rules)
     }
 
@@ -108,6 +116,41 @@ object RuleEvaluator {
         val dist = (close / metrics.ma20 - 1.0) * PERCENT
         rules.ma20DistMinPct?.let { if (dist < it) return "距MA20 ${pct(dist)} < ${pct(it)}" }
         rules.ma20DistMaxPct?.let { if (dist > it) return "距MA20 ${pct(dist)} > ${pct(it)}" }
+        return null
+    }
+
+    /**
+     * 近 5 日累计涨幅窗口：个股模式里「已经涨了一小段但没涨过头」的档位。
+     * 两侧都可留空；根数不足 6 根时退化为「今日涨幅」，不让它静默通过。
+     */
+    private fun change5Failure(bars: List<DailyBar>, rules: PickRules, changePct: Double): String? {
+        if (rules.change5MinPct == null && rules.change5MaxPct == null) return null
+        val value = if (bars.size >= CHANGE5_BARS) {
+            Indicators.changeRatio(bars.last().close, bars[bars.size - CHANGE5_BARS].close) * PERCENT
+        } else {
+            changePct
+        }
+        rules.change5MinPct?.let { if (value < it) return "5日涨幅 ${pct(value)} < ${pct(it)}" }
+        rules.change5MaxPct?.let { if (value > it) return "5日涨幅 ${pct(value)} > ${pct(it)}" }
+        return null
+    }
+
+    /** 大盘环境档：指数距 MA20 与当日涨跌两个下限；指数没取到时按「缺失」拦下并说明。 */
+    private fun indexFailure(index: IndexFacts?, rules: PickRules): String? {
+        val needMa = rules.indexMa20DistMinPct != null
+        val needChg = rules.indexChangeMinPct != null
+        if (!needMa && !needChg) return null
+        if (index == null) return "大盘数据缺失，无法判断环境档"
+        rules.indexMa20DistMinPct?.let {
+            if (index.ma20DistPct < it) {
+                return "${index.name} 距MA20 ${pct(index.ma20DistPct)} < ${pct(it)}"
+            }
+        }
+        rules.indexChangeMinPct?.let {
+            if (index.changePct < it) {
+                return "${index.name} 当日 ${pct(index.changePct)} < ${pct(it)}"
+            }
+        }
         return null
     }
 

@@ -4,6 +4,7 @@ import com.stockpick.core.common.Outcome
 import com.stockpick.domain.manage.model.StockPool
 import com.stockpick.domain.manage.model.StrategyCategory
 import com.stockpick.domain.manage.model.StrategyItem
+import com.stockpick.domain.manage.model.StrategyScope
 import com.stockpick.domain.market.spi.UniverseEntry
 import com.stockpick.domain.strategy.model.BuyMode
 import com.stockpick.domain.strategy.model.BuyRules
@@ -37,6 +38,23 @@ object StrategyRulesBuilder {
             sell = sell?.let { RuleParams.sell(it.params) } ?: SellRules(enabled = false),
         )
     }
+
+    /**
+     * 某只股票实际生效的策略清单：**专属策略替换同类全局策略**，其余照旧。
+     *
+     * 「不同股票用不同策略/参数」的落地口径（M35）：一条策略的 [StrategyItem.symbols]
+     * 非空，就只对这几只股票生效；某类别里只要出现针对本股的专属策略，
+     * 同类的全局/池绑定策略对这只股票**让位**（不是叠加）——两条选股规则叠加会把条件越叠越死，
+     * 用户看到的「这只票的专属参数」也会被另一条悄悄改掉。
+     *
+     * 专属策略的启用状态照旧（停用即不生效）；池绑定已强制启用的照旧生效。
+     */
+    fun forSymbol(strategies: List<StrategyItem>, symbol: String): List<StrategyItem> =
+        StrategyScope.forSymbol(strategies, symbol)
+
+    /** 某只股票用到的策略里有没有「专属」条目，结果页据此提示「含个股专属策略」。 */
+    fun hasScoped(strategies: List<StrategyItem>, symbol: String): Boolean =
+        StrategyScope.hasScoped(strategies, symbol)
 
     /**
      * 某个股票池实际生效的策略清单。
@@ -125,6 +143,13 @@ object StrategyRulesBuilder {
         }
         if (pick.maxUpStreak > 0) parts += "连涨≤${pick.maxUpStreak}日"
         pick.maxRangePct?.takeIf { it > 0 }?.let { parts += "振幅≤${trim(it)}%" }
+        if (pick.change5MinPct != null || pick.change5MaxPct != null) {
+            val lo = pick.change5MinPct?.let(::trim) ?: "-∞"
+            val hi = pick.change5MaxPct?.let(::trim) ?: "+∞"
+            parts += "5日涨幅${lo}~${hi}%"
+        }
+        pick.indexMa20DistMinPct?.let { parts += "沪深300距MA20>${trim(it)}%" }
+        pick.indexChangeMinPct?.let { parts += "沪深300当日≥${trim(it)}%" }
         return parts
     }
 
@@ -251,6 +276,24 @@ internal class PoolBatch(
     val rules: StrategyRules,
     val specs: List<RuleSpec>,
 ) {
+    /** 这一批里有没有个股专属策略：有才需要逐只改写规则，没有就整批共用一套。 */
+    val hasScoped: Boolean = strategies.any { it.symbols.isNotEmpty() }
+
+    /** 本批里带专属策略的代码：只有这几只需要单独编译规则（通常个位数）。 */
+    val scopedSymbols: Set<String> = StrategyScope.scopedSymbols(strategies)
+
+    /** 某只股票实际生效的策略：专属替换同类全局，其余不变。 */
+    fun strategiesFor(symbol: String): List<StrategyItem> =
+        if (symbol in scopedSymbols) StrategyRulesBuilder.forSymbol(strategies, symbol) else strategies
+
+    /** 某只股票实际生效的规则。 */
+    fun rulesFor(symbol: String): StrategyRules =
+        if (symbol in scopedSymbols) StrategyRulesBuilder.from(strategiesFor(symbol)) else rules
+
+    /** 某只股票的逐条提示清单。 */
+    fun specsFor(symbol: String): List<RuleSpec> =
+        if (symbol in scopedSymbols) StrategyRulesBuilder.hintSpecs(strategiesFor(symbol)) else specs
+
     /** 这一批跑完后的分池小结。 */
     fun reportOf(part: List<StrategyResult>): RunGroup = RunGroup(
         poolName = pool.name,
@@ -258,7 +301,7 @@ internal class PoolBatch(
         analyzed = entries.size,
         picked = part.count { it.passed },
         failed = entries.size - part.size,
-        rulesText = StrategyRulesBuilder.describe(rules),
+        rulesText = StrategyRulesBuilder.describe(rules) + if (hasScoped) " · 含个股专属" else "",
     )
 }
 

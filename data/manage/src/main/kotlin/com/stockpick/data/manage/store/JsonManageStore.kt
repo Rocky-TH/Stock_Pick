@@ -210,6 +210,7 @@ private data class StrategyDto(
     val enabled: Boolean = true,
     val params: Map<String, String> = emptyMap(),
     val builtIn: Boolean = false,
+    val symbols: List<String> = emptyList(),
 ) {
     fun toDomain(): StrategyItem = StrategyItem(
         id = id,
@@ -218,10 +219,11 @@ private data class StrategyDto(
         enabled = enabled,
         params = params,
         builtIn = builtIn,
+        symbols = symbols,
     )
 
     companion object {
         fun from(item: StrategyItem): StrategyDto =
-            StrategyDto(item.id, item.category.name, item.name, item.enabled, item.params, item.builtIn)
+            StrategyDto(item.id, item.category.name, item.name, item.enabled, item.params, item.builtIn, item.symbols)
     }
 }

@@ -130,6 +130,10 @@ object StrategyParamSchema {
             "距MA20上限" to pickSpec("%", "太高说明已追高", "距20日线上限", "dist20Max"),
             "连涨上限" to pickSpec("日", "连涨太多不接最后一棒", "连涨天数", "upStreak"),
             "振幅上限" to pickSpec("%", "留空 = 不限", "振幅", "rangeMax"),
+            "5日涨幅下限" to pickSpec("%", "个股模式用，留空 = 不限", "五日涨幅下限", "change5Min"),
+            "5日涨幅上限" to pickSpec("%", "留空 = 不限", "五日涨幅上限", "change5Max"),
+            "大盘距MA20下限" to pickSpec("%", "沪深300 距 MA20 需大于", "指数距MA20下限", "indexDist20Min"),
+            "大盘涨幅下限" to pickSpec("%", "沪深300 当日涨幅需不小于", "指数涨幅下限", "indexChangeMin"),
             "周期" to pickSpec("日", "均线突破用，可留空", "均线周期", "period"),
         ),
     )

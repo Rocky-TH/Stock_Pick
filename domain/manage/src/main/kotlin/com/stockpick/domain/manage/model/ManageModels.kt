@@ -134,6 +134,14 @@ data class StrategyItem(
     val enabled: Boolean = true,
     val params: Map<String, String> = emptyMap(),
     val builtIn: Boolean = false,
+    /**
+     * 适用股票：空表示**全局**（所有股票都用它）；非空表示只对这几只股票生效。
+     *
+     * 这是 M35「不同股票支持单独的策略或参数」的落点：同一类别里，
+     * 某只股票若有专属策略，就只按专属的跑（参数各是各的），其他股票仍按全局跑。
+     * 代码规范化为 `002281.SZ` 形式。
+     */
+    val symbols: List<String> = emptyList(),
 ) {
     init {
         require(id.isNotBlank()) { "id must not be blank" }

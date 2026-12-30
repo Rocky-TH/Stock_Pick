@@ -812,3 +812,28 @@
   last_run: 2026-12-27
   last_result: 通过
   evidence: tests/system/reports/STR-20261227-07-M33.md 第 4 节、docs/preview-m33-version.png
+
+- id: STC-MGT-040
+  title: 策略「适用股票」输入与清洗（留空=全部、全角分隔符、非法代码拦截、上限 200）
+  requirement: REQ-20261230-02
+  scenario: S-14
+  priority: P1
+  preconditions:
+    - 已进入管理中心 → 策略，任一非专属条目的编辑弹窗可用
+  steps:
+    - 点策略名称进编辑弹窗，在「适用股票（留空 = 全部）」里输入 002281.SZ、600498.sh
+    - 换成中文全角逗号、分号与空格混排再保存一次
+    - 输入非法代码（00228、SZ002281、002281.XX）后保存
+    - 清空该输入框保存
+    - 重进 App 打开同一条策略的弹窗
+  expected:
+    - 输入合法代码后保存成功，卡片第二行出现「适用 002281.SZ, 600498.SH · 同类全局对它让位」
+    - 全角「，」「；」与空格都按分隔符处理，小写后缀自动转大写并去重
+    - 不符合「6 位数字.SH/SZ/BJ」的片段被丢弃且不阻断保存（不写入脏数据）
+    - 清空后卡片第二行消失，策略回到「全部股票」口径
+    - 重进弹窗时输入框内容按保存值回填（落盘为 symbols 字段，老档缺该字段按空处理）
+    - 超过 200 个代码时只保留前 200 个并给出限制说明
+  automated: false
+  last_run: 2026-12-30
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261230-09-M35.md 第 4.3 节、domain/manage 单测 StrategyScopeTest / ManageRepositoryStrategyTest

@@ -25,7 +25,15 @@ data class MarketRegime(
     val ma: Double,
     val maDays: Int,
     val changePct: Double,
+    /** 指数当日涨跌幅（%）：个股模式的「大盘当日」条件用它。 */
+    val lastChangePct: Double = 0.0,
 ) {
+    /** 收盘距均线的幅度（%）：个股模式的「环境档」条件用它（如「沪深300 距MA20 > 2.33%」）。 */
+    val ma20DistPct: Double get() = if (ma > 0.0) (close / ma - 1.0) * PERCENT else 0.0
+
+    /** 交给选股引擎的大盘快照。 */
+    fun indexFacts(): IndexFacts = IndexFacts(name = name, changePct = lastChangePct, ma20DistPct = ma20DistPct)
+
     /** 收盘站上均线＝可参与；跌破＝历史期望为负。 */
     val riskOn: Boolean get() = close >= ma
 
@@ -61,6 +69,8 @@ data class MarketRegime(
             if (ma <= 0.0) return null
             val base = bars[bars.size - 1 - maDays].close
             val change = if (base > 0.0) (last.close / base - 1.0) * PERCENT else 0.0
+            val prev = bars[bars.size - 2].close
+            val lastChange = if (prev > 0.0) (last.close / prev - 1.0) * PERCENT else 0.0
             return MarketRegime(
                 name = name,
                 date = last.date,
@@ -68,6 +78,7 @@ data class MarketRegime(
                 ma = ma,
                 maDays = maDays,
                 changePct = change,
+                lastChangePct = lastChange,
             )
         }
 

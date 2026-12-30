@@ -5,6 +5,7 @@ import com.stockpick.domain.strategy.model.DailyBar
 import com.stockpick.domain.strategy.model.BuyRules
 import com.stockpick.domain.strategy.model.FilterRules
 import com.stockpick.domain.strategy.model.HintKind
+import com.stockpick.domain.strategy.model.IndexFacts
 import com.stockpick.domain.strategy.model.KlineSeries
 import com.stockpick.domain.strategy.model.PickRules
 import com.stockpick.domain.strategy.model.QuoteFacts
@@ -43,12 +44,13 @@ object HintEvaluator {
         specs: List<RuleSpec>,
         costPrice: Double? = null,
         facts: QuoteFacts = QuoteFacts(),
+        index: IndexFacts? = null,
     ): List<StrategyHint> {
         val bars = series.bars
         if (bars.size < MIN_BARS) return emptyList()
         val close = bars.last().close
         val changePct = Indicators.changeRatio(close, bars[bars.size - 2].close) * PERCENT
-        val snap = Snapshot(bars, close, changePct)
+        val snap = Snapshot(bars, close, changePct, index)
         return specs.filter { it.enabled }.map { spec ->
             when (spec.kind) {
                 HintKind.PICK -> pickHint(spec, snap)
@@ -61,13 +63,19 @@ object HintEvaluator {
     }
 
     /** 一只票的当日快照：最后一根收盘、当日涨幅与完整日线，五类判定共用同一份，避免各算各的。 */
-    private class Snapshot(val bars: List<DailyBar>, val close: Double, val changePct: Double)
+    private class Snapshot(
+        val bars: List<DailyBar>,
+        val close: Double,
+        val changePct: Double,
+        /** 大盘快照：个股模式的「环境档」条件要用；null 表示没取到。 */
+        val index: IndexFacts? = null,
+    )
 
     /** 选股：命中就是命中，未命中把第一条不满足的条件原样摆出来。 */
     private fun pickHint(spec: RuleSpec, snap: Snapshot): StrategyHint {
         val rules = RuleParams.pick(spec.params)
         val metrics = metricsOf(snap.bars, rules.lookback)
-        val failure = RuleEvaluator.pickFailure(snap.bars, metrics, snap.close, snap.changePct, rules)
+        val failure = RuleEvaluator.pickFailure(snap.bars, metrics, snap.close, snap.changePct, rules, snap.index)
         return StrategyHint(
             id = spec.id,
             name = spec.name,

@@ -40,6 +40,10 @@ object RuleParams {
                 ?.takeIf { it in 1..PERIOD_MAX } ?: 0,
             maxRangePct = number(params, listOf("振幅上限", "振幅", "rangeMax"))
                 ?.takeIf { it > 0.0 },
+            change5MinPct = number(params, listOf("5日涨幅下限", "五日涨幅下限", "change5Min")),
+            change5MaxPct = number(params, listOf("5日涨幅上限", "五日涨幅上限", "change5Max")),
+            indexMa20DistMinPct = number(params, listOf("大盘距MA20下限", "指数距MA20下限", "indexDist20Min")),
+            indexChangeMinPct = number(params, listOf("大盘涨幅下限", "指数涨幅下限", "indexChangeMin")),
         )
     }
 
