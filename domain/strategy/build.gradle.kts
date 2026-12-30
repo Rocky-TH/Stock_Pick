@@ -27,7 +27,24 @@ tasks.register<JavaExec>("backtest") {
     description = "用历史日线 CSV 跑策略回测，输出 Markdown 统计"
     mainClass.set("com.stockpick.domain.strategy.tool.BacktestCli")
     classpath = sourceSets["main"].runtimeClasspath
+    maxHeapSize = "2g"
     val dataPath = providers.gradleProperty("csv").getOrElse("tests/backtest/data/klines_2026.csv")
     args = listOf("--csv", rootProject.file(dataPath).path) + (project.findProperty("backtestArgs")
+        ?.toString()?.split(" ") ?: emptyList())
+}
+
+/**
+ * 全市场策略实验室：漏斗诊断 / 候选横评 / 参数搜索。
+ *
+ * gradle :domain:strategy:lab -PlabArgs="--mode funnel --start 2026-07-01 --end 2026-12-25"
+ */
+tasks.register<JavaExec>("lab") {
+    group = "verification"
+    description = "全市场样本的漏斗诊断与参数搜索，输出 Markdown"
+    mainClass.set("com.stockpick.domain.strategy.tool.StrategyLabCli")
+    classpath = sourceSets["main"].runtimeClasspath
+    maxHeapSize = "2g"
+    val dataPath = providers.gradleProperty("csv").getOrElse("tests/backtest/data/klines_all_a.csv")
+    args = listOf("--csv", rootProject.file(dataPath).path) + (project.findProperty("labArgs")
         ?.toString()?.split(" ") ?: emptyList())
 }

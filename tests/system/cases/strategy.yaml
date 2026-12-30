@@ -1263,3 +1263,27 @@
   last_run: 2026-12-27
   last_result: 通过
   evidence: tests/system/reports/STR-20261227-02-M28.md 第 4.1 节、docs/preview-m28-tailcard.png、docs/preview-m28-binding.png
+- id: STC-STR-059
+  title: 选股结果页显示大盘环境（沪深300 相对 MA20）与历史战绩提示
+  requirement: REQ-20261230-01
+  scenario: S-07
+  priority: P1
+  preconditions:
+    - 已建自建池并绑定出厂五类策略
+    - 设备联网（指数日线需现取一次）
+  steps:
+    - 进入选股页，选中该池，点「运行」
+    - 读结果卡第一行「入选 N / M 只」，再读其下一行
+    - 展开「详情」，读规则与数据两行
+    - 切到行情页再切回选股页，读结果卡
+    - 打开「仅缓存」再次运行（此时指数可能无缓存）
+  expected:
+    - 结果卡第二行显示「沪深300 <收盘> 站上/跌破 MA20 <均线> · 近20 日 <涨跌> · 追涨类策略可参与/在此环境历史期望为负，建议降低仓位」
+    - 站上时该行红色，跌破时绿色；最多 2 行不挤压「入选」行
+    - 详情展开后出现「规则：」「数据：」两行，与本行不重叠
+    - 切页返回后本行仍在（结果随上次运行回显）
+    - 指数取不到（仅缓存且无缓存）时该行不显示，选股结果与失败统计照常给出
+  automated: false
+  last_run: 2026-12-30
+  last_result: 通过
+  evidence: tests/system/reports/STR-20261230-08-M34.md 第 4.1 节、docs/preview-m34-regime.png

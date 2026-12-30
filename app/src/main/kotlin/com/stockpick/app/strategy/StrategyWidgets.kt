@@ -223,6 +223,16 @@ internal fun StrategySummary(state: StrategyUiState, onToggleDetails: () -> Unit
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 1.dp),
         )
+        report.regime?.let { regime ->
+            Text(
+                text = regime.summary(),
+                color = if (regime.riskOn) StockColors.Accent else StockColors.Down,
+                fontSize = NOTE_FONT.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 1.dp),
+            )
+        }
         if (state.showDetails) SummaryDetails(report, state.diff)
     }
     HorizontalDivider(color = StockColors.Divider, thickness = THIN_DIVIDER.dp)

@@ -11,7 +11,7 @@ A 股选股 Android App：接入行情平台获取准实时数据，用可配置
 | 通道 | 链接 | 装到的是什么 |
 | --- | --- | --- |
 | **稳定版** | <https://github.com/Rocky-TH/Stock_Pick/releases/latest> | `StockPick-1.0.0-release.apk` —— V1.0 / build 20 |
-| 最新迭代 | <https://github.com/Rocky-TH/Stock_Pick/releases/tag/v1.0.1-Beta> | `StockPick-1.0.1-Beta.apk` —— V1.0 Beta1 / build 21（预发布） |
+| 最新迭代 | <https://github.com/Rocky-TH/Stock_Pick/releases/tag/v1.0.2-Beta> | `StockPick-1.0.2-Beta.apk` —— V1.0 Beta2 / build 22（预发布） |
 | 全部版本 | <https://github.com/Rocky-TH/Stock_Pick/releases> | 按 tag 列全部 Release 与预发布 |
 
 - 手机浏览器打开对应页面 → 点 APK 下载 → 系统提示时允许「安装未知来源应用」→ 安装。
@@ -20,11 +20,11 @@ A 股选股 Android App：接入行情平台获取准实时数据，用可配置
 
 ## 当前状态
 
-- 阶段：**M33 版本规则三段式落地，当前迭代 1.0.1-Beta**（正式号 V1.0 + Beta 段 1；升级页显示「当前版本 V1.0 Beta1 (build 21)」；已发布到 GitHub Releases，手机可直接下载安装）
+- 阶段：**M34 全市场回测归因 + 大盘环境提示落地，当前迭代 1.0.2-Beta**（正式号 V1.0 + Beta 段 2；升级页显示「当前版本 V1.0 Beta2 (build 22)」）
 - 代码：`gradle :app:assembleDebug test detekt`、`gradle :app:lintRelease` 与 `gradle :app:assembleRelease` 在 JDK 17 + Android SDK 35 环境实跑通过
-- 安装包：`dist/StockPick-1.0.1-Beta.apk`（8,475,886 B ≈ 8.08 MiB，versionCode 21 / 1.0.1-Beta，v2 + v3 签名，zipalign 通过，可从 1.0.0 直接覆盖升级，默认清单地址为空）
-- 测试：359 条单元测试全绿（45 个测试集，其中尾盘 37 条、版本标签 5 条）；系统用例 125 条（有效 120 条、废弃 5 条）全部通过，报告见 `tests/system/reports/STR-20261227-07-M33.md`
-- 文档：场景功能描述 v3.5、开发规范、8 份功能块详细设计、M1/M2/M3A/M3B/M4/M5/M6/M7/M8/M9/M10/M11/M12/M13/M14/M15/M16/M17/M18/M19/M20/M21/M22/M23/M24/M25/M26/M27/M28/M29/M30/M31/M32/M33 设计文档均已完成
+- 安装包：`dist/StockPick-1.0.2-Beta.apk`（8,508,662 B ≈ 8.11 MiB，versionCode 22 / 1.0.2-Beta，v2 + v3 签名，zipalign 通过，可从 1.0.1-Beta 直接覆盖升级并保留配置，默认清单地址为空）
+- 测试：365 条单元测试全绿（47 个测试集，其中尾盘 37 条、版本标签 5 条、大盘环境 4 条）；系统用例 126 条（有效 121 条、废弃 5 条）全部通过，报告见 `tests/system/reports/STR-20261230-08-M34.md`
+- 文档：场景功能描述 v3.6、开发规范、8 份功能块详细设计、M1/M2/M3A/M3B/M4/M5/M6/M7/M8/M9/M10/M11/M12/M13/M14/M15/M16/M17/M18/M19/M20/M21/M22/M23/M24/M25/M26/M27/M28/M29/M30/M31/M32/M33/M34 设计文档均已完成
 
 ## 版本展示口径（M33）
 

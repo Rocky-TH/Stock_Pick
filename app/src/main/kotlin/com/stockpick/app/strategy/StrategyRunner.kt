@@ -15,6 +15,7 @@ import com.stockpick.domain.strategy.engine.StrategyEngine
 import com.stockpick.domain.strategy.model.CacheStats
 import com.stockpick.domain.strategy.model.DailyBar
 import com.stockpick.domain.strategy.model.KlineSeries
+import com.stockpick.domain.strategy.model.MarketRegime
 import com.stockpick.domain.strategy.model.QuoteFacts
 import com.stockpick.domain.strategy.model.RuleSpec
 import com.stockpick.domain.strategy.model.StrategyResult
@@ -100,6 +101,7 @@ class StrategyRunner(
         val after = flushStats()
         return Outcome.Success(
             RunReport(
+                regime = regimeOf(offline),
                 results = StrategyEngine.rank(results).stripStrategyBars(),
                 analyzed = total,
                 failed = tally.count(),
@@ -178,6 +180,23 @@ class StrategyRunner(
 
     /** 缓存统计：覆盖只数、最新交易日、占用字节，给管理页的缓存卡片用。 */
     fun cacheStats(): CacheStats = klines.stats()
+
+    /**
+     * 大盘环境：取沪深300 近 40 根日线判 MA20 上下，只发一条请求、失败一次就放弃。
+     *
+     * 这是一行「提示」而不是「闸门」：取不到（离线、源全挂）就返回 null，结果页不显示，
+     * 绝不因为指数取不到而让整池选股失败。离线模式只读缓存，避免偷偷联网。
+     */
+    private suspend fun regimeOf(offline: Boolean): MarketRegime? {
+        val series = runCatching {
+            if (offline) {
+                klines.cachedOnly(MarketRegime.DEFAULT_INDEX)
+            } else {
+                (klines.daily(MarketRegime.DEFAULT_INDEX, REGIME_BARS) as? Outcome.Success)?.data
+            }
+        }.getOrNull() ?: return null
+        return MarketRegime.of(series.bars)
+    }
 
     /** 落盘后取一次统计：命中/新抓的差值靠前后两次 stats 相减，必须先把本批写回。 */
     private suspend fun flushStats(): CacheStats {
@@ -343,6 +362,8 @@ class StrategyRunner(
         const val MAX_LIMIT = 200
         const val ATTEMPTS = 2
         const val RETRY_DELAY_MS = 500L
+        /** 判 MA20 只需 21 根，取 40 根留缓冲。 */
+        private const val REGIME_BARS = 40
         const val DETAIL_BARS_MAX = 400
         const val DETAIL_BARS_KEEP = 300
         private const val REASON_CHARS = 80

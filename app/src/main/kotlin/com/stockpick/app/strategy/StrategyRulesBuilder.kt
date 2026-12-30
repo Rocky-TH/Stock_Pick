@@ -228,6 +228,8 @@ data class RunReport(
     val offline: Boolean = false,
     /** 分池结论：单池时只有一条；「所有股票池」按各池绑定分别跑时，一池一条。 */
     val groups: List<RunGroup> = emptyList(),
+    /** 大盘环境（沪深300 相对 MA20）；取不到指数日线时为 null，结果页不显示这一行。 */
+    val regime: com.stockpick.domain.strategy.model.MarketRegime? = null,
 )
 
 /** 一次运行里某个池的小结：用了哪套策略、跑了几只、选了几只、坏了几只。 */
